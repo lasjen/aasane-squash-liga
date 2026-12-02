@@ -85,11 +85,13 @@ export async function saveRoundResults(tx: Transaction, roundId: number) {
       active: schema.players.active,
       gender: schema.players.gender,
       wantsWomensLeague: schema.players.wantsWomensLeague,
+      isJunior: schema.players.isJunior,
       deletedAt: schema.players.deletedAt,
     })
     .from(schema.players)
     .for("update");
-  const active = new Set(players.filter((p) => p.active).map((p) => p.id));
+  // Juniorer er ikke med i rankingen, heller ikke om de spilte runden før de ble merket.
+  const active = new Set(players.filter((p) => p.active && !p.isJunior).map((p) => p.id));
   const womenMembers = new Set(players.filter(isWomensLeagueMember).map((p) => p.id));
 
   // Rankingen før runden. Første gang runden avsluttes, er det dagens ranking, og den lagres
@@ -105,7 +107,7 @@ export async function saveRoundResults(tx: Transaction, roundId: number) {
     .orderBy(asc(schema.roundRankingSnapshots.ranking));
   const current = (key: "ranking" | "womenRanking"): Snapshot =>
     players
-      .filter((p) => p.active && p[key] !== null)
+      .filter((p) => p.active && !p.isJunior && p[key] !== null)
       .map((p) => ({ playerId: p.id, ranking: p[key]! }))
       .sort((a, b) => a.ranking - b.ranking);
   // Runder som ble avsluttet før dameligaen fantes, har bare «Alle» lagret.

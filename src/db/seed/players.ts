@@ -23,8 +23,8 @@ export const testPlayers: NewPlayer[] = [
   { firstName: "Thea", lastName: "Pettersen", gender: "female", level: "intermediate", email: "thea.pettersen@example.com", phone: "40000014" },
   { firstName: "Andreas", lastName: "Eriksen", gender: "male", level: "experienced", email: "andreas.eriksen@example.com", phone: "40000015" },
   { firstName: "Hanna", lastName: "Berg", gender: "female", level: "pro", email: "hanna.berg@example.com", phone: "40000016" },
-  { firstName: "Martin", lastName: "Haugen", gender: "male", level: "beginner", email: "martin.haugen@example.com", phone: "40000017" },
-  { firstName: "Ida", lastName: "Hagen", gender: "female", level: "intermediate", email: "ida.hagen@example.com", phone: "40000018" },
+  { firstName: "Martin", lastName: "Haugen", gender: "male", level: "beginner", email: "martin.haugen@example.com", phone: "40000017", isJunior: true },
+  { firstName: "Ida", lastName: "Hagen", gender: "female", level: "intermediate", email: "ida.hagen@example.com", phone: "40000018", isJunior: true },
   { firstName: "Kristian", lastName: "Bakken", gender: "male", level: "experienced", email: "kristian.bakken@example.com", phone: "40000019" },
   { firstName: "Silje", lastName: "Lie", gender: "female", level: "pro", email: "silje.lie@example.com", phone: "40000020", active: false },
 ];

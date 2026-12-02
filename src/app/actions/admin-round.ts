@@ -332,21 +332,31 @@ export async function setRoundTime(date: string, formData: FormData) {
 export async function addToRound(date: string, playerId: number) {
   const actor = await requireOperator();
 
-  const ok = await db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx) => {
+    if (await isJunior(tx, playerId)) return "junior" as const;
     const round = await ensureRound(tx, date);
-    if (round.status !== "open") return false;
+    if (round.status !== "open") return "feil-status" as const;
     await tx.insert(schema.roundSignups).values({ roundId: round.id, playerId }).onConflictDoNothing();
-    return true;
+    return "lagt-til" as const;
   });
 
-  if (ok) {
+  if (outcome === "lagt-til") {
     await logAction(
       actor,
       "runde.spiller-lagt-til",
       `La ${await playerLabel(playerId)} til runden ${formatRoundDate(date)}`,
     );
   }
-  redirect(`${PAGE}?melding=${ok ? "lagt-til" : "feil-status"}`);
+  redirect(`${PAGE}?melding=${outcome}`);
+}
+
+/** Juniorer kan foreløpig ikke være med i runder. */
+async function isJunior(tx: Transaction, playerId: number) {
+  const [player] = await tx
+    .select({ isJunior: schema.players.isJunior })
+    .from(schema.players)
+    .where(eq(schema.players.id, playerId));
+  return player?.isJunior ?? false;
 }
 
 /**
@@ -418,7 +428,8 @@ export async function addToGroup(roundId: number, groupId: number, formData: For
   const playerId = Number(formData.get("playerId"));
   if (!Number.isSafeInteger(playerId) || playerId < 1) redirect(`${EDIT_PAGE}&melding=velg-spiller`);
 
-  await db.transaction(async (tx) => {
+  const junior = await db.transaction(async (tx) => {
+    if (await isJunior(tx, playerId)) return true;
     await tx.insert(schema.roundSignups).values({ roundId, playerId }).onConflictDoNothing();
     // En spiller kan bare være i én gruppe, så eventuell gammel plass fjernes først.
     const oldGroupId = await groupOf(tx, roundId, playerId);
@@ -429,7 +440,9 @@ export async function addToGroup(roundId: number, groupId: number, formData: For
       );
     await tx.insert(schema.roundGroupPlayers).values({ roundId, groupId, playerId });
     await regenerate(tx, roundId, [oldGroupId, groupId]);
+    return false;
   });
+  if (junior) redirect(`${EDIT_PAGE}&melding=junior`);
 
   const [group] = await db
     .select({ league: schema.roundGroups.league, number: schema.roundGroups.number })

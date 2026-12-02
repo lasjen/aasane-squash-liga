@@ -66,6 +66,11 @@ export const players = pgTable("players", {
    * dameliga, ellers null. Holdes oppdatert av syncWomenRanking i src/lib/women-ranking.ts.
    */
   womenRanking: integer("women_ranking"),
+  /**
+   * Juniorer er ikke med i rankingene og kan foreløpig ikke melde seg på runder.
+   * Bare admin og operatører setter dette.
+   */
+  isJunior: boolean("is_junior").notNull().default(false),
   /** scrypt-hash av passordet. Null for spillere som ikke har opprettet innlogging. */
   passwordHash: text("password_hash"),
   /** Se playerRole. Bare admin kan endre roller. */

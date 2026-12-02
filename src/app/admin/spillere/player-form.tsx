@@ -114,6 +114,12 @@ export function PlayerForm({
           hint="Inaktive spillere er ikke med i rankingen."
         />
         <Checkbox
+          label="Junior"
+          name="isJunior"
+          defaultChecked={values.isJunior === "on"}
+          hint="Juniorer er ikke med i rankingen og kan foreløpig ikke melde seg på runder."
+        />
+        <Checkbox
           label="Medlem"
           name="isMember"
           defaultChecked={values.isMember === "on"}

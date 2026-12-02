@@ -27,14 +27,22 @@ export function groupLabel(league: League, number: number) {
 type WomensLeagueCandidate = {
   gender: string | null;
   wantsWomensLeague: boolean;
+  isJunior?: boolean;
   active?: boolean;
   deletedAt?: Date | null;
 };
 
-/** Om spilleren er med i dameligaen: aktiv kvinne som har krysset av for dameliga. */
+/**
+ * Om spilleren er med i dameligaen: aktiv kvinne som har krysset av for dameliga.
+ * Juniorer er ikke med i noen liga.
+ */
 export function isWomensLeagueMember(p: WomensLeagueCandidate) {
-  return p.gender === "female" && p.wantsWomensLeague && p.active !== false && !p.deletedAt;
+  return p.gender === "female" && p.wantsWomensLeague && !p.isJunior && p.active !== false && !p.deletedAt;
 }
+
+/** Beskjeden juniorer får der andre kan melde seg på. */
+export const JUNIOR_SIGNUP_MESSAGE =
+  "Juniorer kan foreløpig ikke melde seg på torsdagsligaen. Åsane Squash Klubb jobber med å få på plass en egen liga for juniorer.";
 
 /**
  * Hvem som spiller i hvilken liga i en runde. `players` er deltakerne i runden.

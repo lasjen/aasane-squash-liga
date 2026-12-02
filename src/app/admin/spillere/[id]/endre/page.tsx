@@ -60,6 +60,7 @@ async function EditPlayerForm({ params }: { params: Promise<{ id: string }> }) {
         active: player.active ? "on" : "",
         isMember: player.isMember ? "on" : "",
         wantsWomensLeague: player.wantsWomensLeague ? "on" : "",
+        isJunior: player.isJunior ? "on" : "",
         role: player.role,
       }}
       submitLabel="Lagre endringer"

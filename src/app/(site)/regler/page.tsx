@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { WithLeagueSettings } from "@/components/league-settings";
 import { deadlineLabel } from "@/lib/dates";
 import { MIN_LEAGUE_PLAYERS, MIN_PLAYERS } from "@/lib/groups";
-import { MIN_WOMENS_LEAGUE_PLAYERS, WOMENS_LEAGUE_CHECKBOX_LABEL } from "@/lib/leagues";
+import { JUNIOR_SIGNUP_MESSAGE, MIN_WOMENS_LEAGUE_PLAYERS, WOMENS_LEAGUE_CHECKBOX_LABEL } from "@/lib/leagues";
 import { LEVEL_LABELS, LEVELS } from "@/lib/player-options";
 import { setsToWin } from "@/lib/score";
 
@@ -104,6 +104,10 @@ export default function RulesPage() {
             der i stedet for å rykke ned.
           </li>
         </ul>
+      </Section>
+
+      <Section title="Juniorer">
+        <p>{JUNIOR_SIGNUP_MESSAGE} Juniorer er ikke med i rankingen.</p>
       </Section>
 
       <Section title="Kamper">

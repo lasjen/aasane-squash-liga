@@ -67,6 +67,7 @@ const MESSAGES: Record<string, (params: Params) => string> = {
   flyttet: () => "Spilleren er flyttet.",
   "ukjent-gruppe": () => "Fant ikke gruppen.",
   "velg-spiller": () => "Velg en spiller å legge til.",
+  junior: () => "Juniorer kan foreløpig ikke være med i runder.",
   "feil-status": () => "Runden har endret status i mellomtiden. Se oppdatert status under.",
   format: () => "Kampformatet er lagret.",
   tid: () => "Klokkeslettet er lagret.",
@@ -367,7 +368,10 @@ function TimeForm({
   );
 }
 
-/** Aktive spillere som ikke er med i listen `exclude`, sortert etter ranking. */
+/**
+ * Aktive spillere som ikke er med i listen `exclude`, sortert etter ranking.
+ * Juniorer er ikke med: de kan foreløpig ikke spille i runder.
+ */
 async function activePlayersExcept(exclude: Set<number>) {
   const players = await db
     .select({
@@ -377,7 +381,7 @@ async function activePlayersExcept(exclude: Set<number>) {
       ranking: schema.players.ranking,
     })
     .from(schema.players)
-    .where(eq(schema.players.active, true))
+    .where(and(eq(schema.players.active, true), eq(schema.players.isJunior, false)))
     .orderBy(
       sql`${schema.players.ranking} asc nulls last`,
       asc(schema.players.lastName),

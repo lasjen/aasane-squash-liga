@@ -44,6 +44,7 @@ export async function syncWomenRanking(tx: Transaction): Promise<boolean> {
       lastName: schema.players.lastName,
       gender: schema.players.gender,
       wantsWomensLeague: schema.players.wantsWomensLeague,
+      isJunior: schema.players.isJunior,
       active: schema.players.active,
       deletedAt: schema.players.deletedAt,
       ranking: schema.players.ranking,
