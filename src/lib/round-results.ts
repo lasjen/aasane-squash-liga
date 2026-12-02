@@ -4,6 +4,7 @@ import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { db, schema } from "@/db";
 import { isWomensLeagueMember, LEAGUES, type League } from "@/lib/leagues";
+import { getLeagueSettings } from "@/lib/league-settings";
 import { touchRanking } from "@/lib/ranking-info";
 import { groupStandings, newRankingKeeping, resultOrder } from "@/lib/standings";
 
@@ -72,6 +73,7 @@ export async function saveRoundResults(tx: Transaction, roundId: number) {
     return resultOrder(standings);
   };
   const openResults = resultsFor("open");
+  const { maxRankingRise } = await getLeagueSettings(tx);
   const womenResults = resultsFor("women");
 
   // Låser spillerradene så ingen andre endrer rankingen samtidig.
@@ -122,7 +124,7 @@ export async function saveRoundResults(tx: Transaction, roundId: number) {
   /**
    * Ny ranking for ligaen. Utgangspunktet er rankingen før runden, uten spillere som ikke
    * lenger hører til ligaen, pluss spillere som har fått plass etterpå (nederst, i dagens
-   * rekkefølge). `kept` beholder plassen sin.
+   * rekkefølge). `kept` beholder plassen sin. Ingen rykker mer enn maks rankingendring opp.
    */
   const rankLeague = (
     snapshot: Snapshot,
@@ -140,7 +142,7 @@ export async function saveRoundResults(tx: Transaction, roundId: number) {
         .sort((a, b) => a[key]! - b[key]!)
         .map((p) => p.id),
     ];
-    return newRankingKeeping(ranked, results.filter(belongs), kept);
+    return newRankingKeeping(ranked, results.filter(belongs), kept, maxRankingRise);
   };
 
   const before: Record<League, Map<number, number>> = {

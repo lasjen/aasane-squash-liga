@@ -12,6 +12,7 @@ import {
 } from "@/lib/dates";
 import { DEFAULT_MAX_PLAYERS } from "@/lib/groups";
 import { DEFAULT_BEST_OF } from "@/lib/score";
+import { DEFAULT_MAX_RANKING_RISE } from "@/lib/standings";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -22,6 +23,7 @@ export type LeagueSettings = {
   endsAt: string;
   signupDeadlineDays: number;
   signupDeadlineTime: string;
+  maxRankingRise: number;
 };
 
 /**
@@ -40,5 +42,6 @@ export async function getLeagueSettings(executor: typeof db | Transaction = db):
     endsAt: formatTime(row?.endsAt ?? DEFAULT_ENDS_AT),
     signupDeadlineDays: row?.signupDeadlineDays ?? DEFAULT_SIGNUP_DEADLINE_DAYS,
     signupDeadlineTime: formatTime(row?.signupDeadlineTime ?? DEFAULT_SIGNUP_DEADLINE_TIME),
+    maxRankingRise: row?.maxRankingRise ?? DEFAULT_MAX_RANKING_RISE,
   };
 }

@@ -8,6 +8,7 @@ import { logAction } from "@/lib/audit";
 import { deadlineLabel, isTime, MAX_DEADLINE_DAYS } from "@/lib/dates";
 import { MAX_PLAYERS_LIMIT, MIN_PLAYERS } from "@/lib/groups";
 import { BEST_OF_OPTIONS, type BestOf } from "@/lib/score";
+import { MAX_RANKING_RISE_LIMIT } from "@/lib/standings";
 
 const PAGE = "/admin/innstillinger";
 
@@ -23,6 +24,7 @@ export async function saveLeagueSettings(formData: FormData) {
   const endsAt = String(formData.get("endsAt") ?? "").slice(0, 5);
   const signupDeadlineDays = Number(formData.get("signupDeadlineDays"));
   const signupDeadlineTime = String(formData.get("signupDeadlineTime") ?? "").slice(0, 5);
+  const maxRankingRise = Number(formData.get("maxRankingRise"));
 
   if (!Number.isInteger(maxPlayers) || maxPlayers < MIN_PLAYERS || maxPlayers > MAX_PLAYERS_LIMIT) {
     redirect(`${PAGE}?melding=ukjent-antall`);
@@ -34,6 +36,9 @@ export async function saveLeagueSettings(formData: FormData) {
     redirect(`${PAGE}?melding=ukjent-frist`);
   }
   if (!isTime(signupDeadlineTime)) redirect(`${PAGE}?melding=ukjent-tid`);
+  if (!Number.isInteger(maxRankingRise) || maxRankingRise < 1 || maxRankingRise > MAX_RANKING_RISE_LIMIT) {
+    redirect(`${PAGE}?melding=ukjent-rankingendring`);
+  }
 
   const values = {
     maxPlayers,
@@ -42,6 +47,7 @@ export async function saveLeagueSettings(formData: FormData) {
     endsAt,
     signupDeadlineDays,
     signupDeadlineTime,
+    maxRankingRise,
     updatedAt: new Date(),
   };
   await db.transaction(async (tx) => {
@@ -53,7 +59,8 @@ export async function saveLeagueSettings(formData: FormData) {
       actor,
       "innstillinger.endret",
       `Satte standardverdier: maks ${maxPlayers} spillere, best av ${bestOf} sett, ${startsAt}–${endsAt}, ` +
-        `påmeldingsfrist ${deadlineLabel(signupDeadlineDays)} kl. ${signupDeadlineTime}`,
+        `påmeldingsfrist ${deadlineLabel(signupDeadlineDays)} kl. ${signupDeadlineTime}, ` +
+        `maks rankingendring ${maxRankingRise} plasser opp`,
       tx,
     );
   });

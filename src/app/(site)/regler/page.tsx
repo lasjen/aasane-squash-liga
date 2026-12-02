@@ -174,7 +174,12 @@ export default function RulesPage() {
             Rankingen oppdateres når runden avsluttes. Spillerne som var med, bytter plass etter
             resultatlisten.
           </li>
-          <li>Spillere som ikke var med i runden, rykker 2 plasser ned.</li>
+          <li>
+            Ingen kan rykke mer enn{" "}
+            <WithLeagueSettings>{(s) => s.maxRankingRise}</WithLeagueSettings> plasser opp etter
+            en runde. Den som ville rykket lenger, stopper der, og de andre fordeles rundt.
+          </li>
+          <li>Spillere som ikke var med i runden, rykker opptil 2 plasser ned.</li>
           <li>
             Nye spillere får plass nederst i rankingen, sortert etter nivået de oppga
             ({levelsBestFirst}).

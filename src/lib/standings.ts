@@ -158,13 +158,56 @@ export function newRanking(ranked: number[], results: number[]): number[] {
 /**
  * Som newRanking, men spillerne i `kept` beholder plassen sin. Brukes for kvinner som spilte
  * dameliga i runden: de rykker verken opp eller ned i «Alle», og de andre fordeles rundt dem.
+ * Ingen rykker mer enn `maxRise` plasser opp (se limitRise).
  */
-export function newRankingKeeping(ranked: number[], results: number[], kept: Set<number>): number[] {
+export function newRankingKeeping(
+  ranked: number[],
+  results: number[],
+  kept: Set<number>,
+  maxRise = Infinity,
+): number[] {
   const fixed = ranked.flatMap((id, index) => (kept.has(id) ? [{ id, index }] : []));
   const order = newRanking(
     ranked.filter((id) => !kept.has(id)),
     results.filter((id) => !kept.has(id)),
   );
   for (const { id, index } of fixed) order.splice(Math.min(index, order.length), 0, id);
-  return order;
+  const before = [...ranked, ...results.filter((id) => !ranked.includes(id))];
+  return limitRise(before, order, maxRise, kept);
+}
+
+/** Standard for hvor mange plasser en spiller høyst kan rykke opp i rankingen etter en runde. */
+export const DEFAULT_MAX_RANKING_RISE = 5;
+export const MAX_RANKING_RISE_LIMIT = 50;
+
+/**
+ * Begrenser hvor langt spillerne kan rykke opp: ingen får bedre plass enn `maxRise` over
+ * plassen i `before`. Ellers beholdes rekkefølgen i `proposed` så langt det går. Plassene
+ * fylles ovenfra, og hver plass får den første i `proposed` som har lov til å stå der.
+ * De som da ikke kan rykke så langt opp som resultatet tilsier, skyver de andre opp i stedet,
+ * så de som skulle rykke ned, rykker mindre ned. Spillerne i `fixed` står der de står i `proposed`.
+ *
+ * `before` og `proposed` er de samme spiller-id-ene fra plass 1 og nedover.
+ */
+export function limitRise(
+  before: number[],
+  proposed: number[],
+  maxRise: number,
+  fixed = new Set<number>(),
+): number[] {
+  const oldIndex = new Map(before.map((id, i) => [id, i]));
+  const result: (number | null)[] = proposed.map((id) => (fixed.has(id) ? id : null));
+  const waiting = proposed.filter((id) => !fixed.has(id));
+  const earliest = (id: number) => (oldIndex.get(id) ?? before.length) - maxRise;
+
+  for (let slot = 0; slot < result.length; slot++) {
+    if (result[slot] !== null) continue;
+    let pick = waiting.findIndex((id) => earliest(id) <= slot);
+    // Bare mulig når spillere i `fixed` tar plassene rett under: da får den som sto best, plassen.
+    if (pick === -1) {
+      pick = waiting.reduce((best, id, i) => (earliest(id) < earliest(waiting[best]) ? i : best), 0);
+    }
+    result[slot] = waiting.splice(pick, 1)[0];
+  }
+  return result as number[];
 }

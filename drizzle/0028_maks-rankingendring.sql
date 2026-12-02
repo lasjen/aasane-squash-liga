@@ -1,0 +1,2 @@
+ALTER TABLE "league_settings" ADD COLUMN "max_ranking_rise" smallint DEFAULT 5 NOT NULL;--> statement-breakpoint
+ALTER TABLE "league_settings" ADD CONSTRAINT "league_settings_max_ranking_rise_check" CHECK ("league_settings"."max_ranking_rise" BETWEEN 1 AND 50);
