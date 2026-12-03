@@ -4,6 +4,7 @@ import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { db, schema } from "@/db";
 import { isWomensLeagueMember, LEAGUES, type League } from "@/lib/leagues";
+import { getLeagueSettings } from "@/lib/league-settings";
 import { touchRanking } from "@/lib/ranking-info";
 import { groupStandings, newRankingKeeping, resultOrder } from "@/lib/standings";
 
@@ -72,6 +73,7 @@ export async function saveRoundResults(tx: Transaction, roundId: number) {
     return resultOrder(standings);
   };
   const openResults = resultsFor("open");
+  const { maxRankingRise } = await getLeagueSettings(tx);
   const womenResults = resultsFor("women");
 
   // Låser spillerradene så ingen andre endrer rankingen samtidig.
@@ -83,11 +85,13 @@ export async function saveRoundResults(tx: Transaction, roundId: number) {
       active: schema.players.active,
       gender: schema.players.gender,
       wantsWomensLeague: schema.players.wantsWomensLeague,
+      isJunior: schema.players.isJunior,
       deletedAt: schema.players.deletedAt,
     })
     .from(schema.players)
     .for("update");
-  const active = new Set(players.filter((p) => p.active).map((p) => p.id));
+  // Juniorer er ikke med i rankingen, heller ikke om de spilte runden før de ble merket.
+  const active = new Set(players.filter((p) => p.active && !p.isJunior).map((p) => p.id));
   const womenMembers = new Set(players.filter(isWomensLeagueMember).map((p) => p.id));
 
   // Rankingen før runden. Første gang runden avsluttes, er det dagens ranking, og den lagres
@@ -103,7 +107,7 @@ export async function saveRoundResults(tx: Transaction, roundId: number) {
     .orderBy(asc(schema.roundRankingSnapshots.ranking));
   const current = (key: "ranking" | "womenRanking"): Snapshot =>
     players
-      .filter((p) => p.active && p[key] !== null)
+      .filter((p) => p.active && !p.isJunior && p[key] !== null)
       .map((p) => ({ playerId: p.id, ranking: p[key]! }))
       .sort((a, b) => a.ranking - b.ranking);
   // Runder som ble avsluttet før dameligaen fantes, har bare «Alle» lagret.
@@ -122,7 +126,7 @@ export async function saveRoundResults(tx: Transaction, roundId: number) {
   /**
    * Ny ranking for ligaen. Utgangspunktet er rankingen før runden, uten spillere som ikke
    * lenger hører til ligaen, pluss spillere som har fått plass etterpå (nederst, i dagens
-   * rekkefølge). `kept` beholder plassen sin.
+   * rekkefølge). `kept` beholder plassen sin. Ingen rykker mer enn maks rankingendring opp.
    */
   const rankLeague = (
     snapshot: Snapshot,
@@ -140,7 +144,7 @@ export async function saveRoundResults(tx: Transaction, roundId: number) {
         .sort((a, b) => a[key]! - b[key]!)
         .map((p) => p.id),
     ];
-    return newRankingKeeping(ranked, results.filter(belongs), kept);
+    return newRankingKeeping(ranked, results.filter(belongs), kept, maxRankingRise);
   };
 
   const before: Record<League, Map<number, number>> = {

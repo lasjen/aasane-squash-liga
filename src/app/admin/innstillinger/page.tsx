@@ -10,6 +10,7 @@ import { MAX_PLAYERS_LIMIT, MIN_PLAYERS } from "@/lib/groups";
 import { getLeagueSettings } from "@/lib/league-settings";
 import { getUpcomingCancellations } from "@/lib/rounds";
 import { BEST_OF_OPTIONS } from "@/lib/score";
+import { MAX_RANKING_RISE_LIMIT } from "@/lib/standings";
 
 import { CancelledDateRow } from "./cancelled-date-row";
 
@@ -25,6 +26,7 @@ const MESSAGES: Record<string, (params: Params) => string> = {
   "ukjent-tid": () => "Skriv klokkeslettene som tt:mm.",
   "tid-rekkefolge": () => "Slutten må være etter starten.",
   "ukjent-frist": () => `Påmeldingsfristen må være mellom 0 og ${MAX_DEADLINE_DAYS} dager før runden.`,
+  "ukjent-rankingendring": () => `Maks rankingendring må være mellom 1 og ${MAX_RANKING_RISE_LIMIT} plasser.`,
   avlyst: (params) => {
     const removed = Number(params.slettet) || 0;
     return `Torsdagen er avlyst${
@@ -144,8 +146,25 @@ async function Settings({ searchParams }: { searchParams: Promise<Params> }) {
           </span>
         </fieldset>
 
+        <label className="flex flex-col gap-1">
+          <span className="font-medium">Maks rankingendring</span>
+          <input
+            type="number"
+            name="maxRankingRise"
+            required
+            min={1}
+            max={MAX_RANKING_RISE_LIMIT}
+            defaultValue={settings.maxRankingRise}
+            className={`${input} w-24`}
+          />
+          <span className={hint}>
+            Hvor mange plasser en spiller høyst kan rykke opp i rankingen etter en runde. Gjelder
+            neste gang en runde avsluttes, eller når et resultat i en avsluttet runde rettes.
+          </span>
+        </label>
+
         <p className={hint}>
-          Verdiene gjelder runder som opprettes etter at du lagrer. En runde som allerede har
+          Antall deltakere, kampformat, klokkeslett og påmeldingsfrist gjelder runder som opprettes etter at du lagrer. En runde som allerede har
           påmeldinger, endrer du under Ligarunde → Innstillinger.
         </p>
 

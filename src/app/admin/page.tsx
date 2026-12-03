@@ -96,6 +96,7 @@ async function PlayerTable() {
       phone: schema.players.phone,
       gender: schema.players.gender,
       wantsWomensLeague: schema.players.wantsWomensLeague,
+      isJunior: schema.players.isJunior,
       level: schema.players.level,
       active: schema.players.active,
       isMember: schema.players.isMember,
@@ -145,6 +146,7 @@ async function PlayerTable() {
                     {ROLE_LABELS[p.role].toLowerCase()}
                   </span>
                 )}
+                {p.isJunior && <span className="ml-2 text-xs text-zinc-500">(junior)</span>}
                 {!p.active && <span className="ml-2 text-xs">(på pause)</span>}
               </td>
               <td className="px-3 py-2">{p.email ?? "–"}</td>

@@ -66,6 +66,11 @@ export const players = pgTable("players", {
    * dameliga, ellers null. Holdes oppdatert av syncWomenRanking i src/lib/women-ranking.ts.
    */
   womenRanking: integer("women_ranking"),
+  /**
+   * Juniorer er ikke med i rankingene og kan foreløpig ikke melde seg på runder.
+   * Bare admin og operatører setter dette.
+   */
+  isJunior: boolean("is_junior").notNull().default(false),
   /** scrypt-hash av passordet. Null for spillere som ikke har opprettet innlogging. */
   passwordHash: text("password_hash"),
   /** Se playerRole. Bare admin kan endre roller. */
@@ -139,6 +144,8 @@ export const leagueSettings = pgTable(
     /** Påmeldingsfristen nye runder får: så mange dager før, kl. signupDeadlineTime. */
     signupDeadlineDays: smallint("signup_deadline_days").notNull().default(1),
     signupDeadlineTime: time("signup_deadline_time").notNull().default("20:00"),
+    /** Hvor mange plasser en spiller høyst kan rykke opp i rankingen etter en runde. */
+    maxRankingRise: smallint("max_ranking_rise").notNull().default(5),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -147,6 +154,7 @@ export const leagueSettings = pgTable(
     check("league_settings_best_of_check", sql`${t.bestOf} IN (3, 5)`),
     check("league_settings_time_check", sql`${t.startsAt} < ${t.endsAt}`),
     check("league_settings_deadline_days_check", sql`${t.signupDeadlineDays} BETWEEN 0 AND 6`),
+    check("league_settings_max_ranking_rise_check", sql`${t.maxRankingRise} BETWEEN 1 AND 50`),
   ],
 );
 

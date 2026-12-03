@@ -24,11 +24,12 @@ export async function signUp(date: string) {
   const player = await requirePlayer();
   await assertOpenRound(date);
 
-  const [{ active }] = await db
-    .select({ active: schema.players.active })
+  const [{ active, isJunior }] = await db
+    .select({ active: schema.players.active, isJunior: schema.players.isJunior })
     .from(schema.players)
     .where(eq(schema.players.id, player.id));
   if (!active) redirect("/pamelding?melding=pause");
+  if (isJunior) redirect("/pamelding?melding=junior");
 
   const started = await db.transaction(async (tx) => {
     const round = await ensureRound(tx, date);

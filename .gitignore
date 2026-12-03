@@ -43,3 +43,13 @@ next-env.d.ts
 
 # lokal dev-server (start.sh)
 .dev.pid
+
+# Local IDE and unrelated personal files
+.idea/
+README.txt
+dashboard.html
+dashboard_collector.py
+dashboard_config.json
+
+# Claude Code personal settings
+.claude/settings.local.json

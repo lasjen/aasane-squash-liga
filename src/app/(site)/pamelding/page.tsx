@@ -7,6 +7,7 @@ import { PendingButton } from "@/components/pending-button";
 import { db, schema } from "@/db";
 import { requirePlayer } from "@/lib/auth/session";
 import { formatDeadline, formatRoundDate, formatRoundDateTime } from "@/lib/dates";
+import { JUNIOR_SIGNUP_MESSAGE } from "@/lib/leagues";
 import { findSignupRounds, getSignups, getUpcomingCancellations, roundDeadline } from "@/lib/rounds";
 
 export const metadata: Metadata = { title: "Påmelding – Torsdagsligaen" };
@@ -16,6 +17,7 @@ const MESSAGES: Record<string, string> = {
   "runden-er-startet":
     "Runden du prøvde å melde deg på er allerede startet. Under ser du neste runde.",
   pause: "Du står på pause og kan ikke melde deg på. Kontakt en admin hvis du vil spille igjen.",
+  junior: JUNIOR_SIGNUP_MESSAGE,
 };
 
 export default function SignupPage({ searchParams }: PageProps<"/pamelding">) {
@@ -41,7 +43,7 @@ async function Signup({
     findSignupRounds(),
     searchParams,
     db
-      .select({ active: schema.players.active })
+      .select({ active: schema.players.active, isJunior: schema.players.isJunior })
       .from(schema.players)
       .where(eq(schema.players.id, player.id)),
     getUpcomingCancellations(),
@@ -82,6 +84,7 @@ async function Signup({
           endsAt={current.round?.endsAt ?? settings.endsAt}
           playerId={player.id}
           active={me?.active ?? false}
+          junior={me?.isJunior ?? false}
         />
       )}
 
@@ -105,6 +108,7 @@ async function Signup({
           maxPlayers={maxPlayers}
           playerId={player.id}
           active={me?.active ?? false}
+          junior={me?.isJunior ?? false}
         />
       </section>
 
@@ -195,12 +199,14 @@ function SignupControls({
   maxPlayers,
   playerId,
   active,
+  junior,
 }: {
   date: string;
   signups: Signups;
   maxPlayers: number;
   playerId: number;
   active: boolean;
+  junior: boolean;
 }) {
   const position = signups.findIndex((s) => s.playerId === playerId) + 1;
   const full = signups.length >= maxPlayers;
@@ -211,6 +217,10 @@ function SignupControls({
         Du står på pause og kan ikke melde deg på. Kontakt en admin hvis du vil spille igjen.
       </p>
     );
+  }
+
+  if (junior) {
+    return <p className="text-zinc-600 dark:text-zinc-400">{JUNIOR_SIGNUP_MESSAGE}</p>;
   }
 
   if (position > 0) {
@@ -257,6 +267,7 @@ function ClosedRound({
   endsAt,
   playerId,
   active,
+  junior,
 }: {
   round: SignupRound;
   deadline: string;
@@ -266,6 +277,7 @@ function ClosedRound({
   endsAt: string;
   playerId: number;
   active: boolean;
+  junior: boolean;
 }) {
   const taken = Math.min(signups.length, maxPlayers);
   const waiting = signups.length - taken;
@@ -285,7 +297,14 @@ function ClosedRound({
           {waiting > 0 && ` · ${waiting} på venteliste`}.
         </p>
       </div>
-      <SignupControls date={date} signups={signups} maxPlayers={maxPlayers} playerId={playerId} active={active} />
+      <SignupControls
+        date={date}
+        signups={signups}
+        maxPlayers={maxPlayers}
+        playerId={playerId}
+        active={active}
+        junior={junior}
+      />
     </section>
   );
 }

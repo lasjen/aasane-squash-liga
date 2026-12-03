@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import * as z from "zod";
 
@@ -43,6 +43,7 @@ function parsePlayerForm(formData: FormData) {
     active: formData.get("active") === "on" ? "on" : "",
     isMember: formData.get("isMember") === "on" ? "on" : "",
     wantsWomensLeague: formData.get("wantsWomensLeague") === "on" ? "on" : "",
+    isJunior: formData.get("isJunior") === "on" ? "on" : "",
     // Rollefeltet vises bare for admins. Mangler det, endres ikke rollen.
     role: text(formData, "role"),
   };
@@ -52,6 +53,7 @@ function parsePlayerForm(formData: FormData) {
     active: values.active === "on",
     isMember: values.isMember === "on",
     wantsWomensLeague: values.wantsWomensLeague === "on",
+    isJunior: values.isJunior === "on",
     role: values.role || undefined,
   });
   if (parsed.success) {
@@ -162,8 +164,30 @@ export async function updatePlayer(
         return "siste-admin" as const;
       }
 
-      // Inaktive spillere er ikke med i rankingen.
-      if (!player.active) await removeFromRanking(tx, playerId);
+      // En spiller i en runde som pågår, er trukket i en gruppe, og kan ikke bytte nå.
+      const juniorChanged = before.isJunior !== player.isJunior;
+      if (juniorChanged && (await isInRunningRound(tx, playerId))) return "i-runde" as const;
+
+      // Inaktive spillere og juniorer er ikke med i rankingen.
+      if (!player.active || player.isJunior) await removeFromRanking(tx, playerId);
+
+      // Juniorer kan ikke være påmeldt. Påmeldinger til runder som ikke er startet, slettes,
+      // så neste på ventelisten rykker opp.
+      const removedSignups =
+        juniorChanged && player.isJunior
+          ? await tx
+              .delete(schema.roundSignups)
+              .where(
+                and(
+                  eq(schema.roundSignups.playerId, playerId),
+                  inArray(
+                    schema.roundSignups.roundId,
+                    tx.select({ id: schema.rounds.id }).from(schema.rounds).where(eq(schema.rounds.status, "open")),
+                  ),
+                ),
+              )
+              .returning({ roundId: schema.roundSignups.roundId })
+          : [];
 
       await tx
         .update(schema.players)
@@ -192,6 +216,10 @@ export async function updatePlayer(
       if (before.wantsWomensLeague !== player.wantsWomensLeague) {
         changed.push(player.wantsWomensLeague ? "med i dameliga" : "ikke med i dameliga");
       }
+      if (juniorChanged) changed.push(player.isJunior ? "merket som junior" : "ikke lenger junior");
+      if (removedSignups.length > 0) {
+        changed.push(removedSignups.length === 1 ? "påmelding slettet" : `${removedSignups.length} påmeldinger slettet`);
+      }
       const name = fullName(before);
       if (changed.length > 0) {
         await logAction(actor, "spiller.endret", `Endret ${name}: ${changed.join(", ")}`, tx);
@@ -208,6 +236,12 @@ export async function updatePlayer(
     });
     if (outcome === "siste-admin") {
       return { message: "Spilleren er den siste admin-en, og kan ikke miste admin-rollen.", values };
+    }
+    if (outcome === "i-runde") {
+      return {
+        message: "Spilleren er med i en runde som pågår. «Junior» kan ikke endres før runden er avsluttet.",
+        values,
+      };
     }
   } catch (err) {
     if (isUniqueViolation(err)) return emailTaken(values);
@@ -283,7 +317,7 @@ export async function deletePlayer(playerId: number) {
 
 /**
  * Gir alle aktive spillere en plass i rankingen. Se buildRanking for reglene.
- * Inaktive spillere tas ut av rankingen.
+ * Inaktive spillere og juniorer tas ut av rankingen.
  */
 export async function updateRanking() {
   const actor = await requireOperator();
@@ -297,7 +331,7 @@ export async function updateRanking() {
         level: schema.players.level,
       })
       .from(schema.players)
-      .where(eq(schema.players.active, true))
+      .where(and(eq(schema.players.active, true), eq(schema.players.isJunior, false)))
       .for("update");
 
     const order = buildRanking(players);
@@ -313,7 +347,7 @@ export async function updateRanking() {
     await tx
       .update(schema.players)
       .set({ ranking: null })
-      .where(eq(schema.players.active, false));
+      .where(or(eq(schema.players.active, false), eq(schema.players.isJunior, true)));
     await syncWomenRanking(tx);
 
     await touchRanking(tx);

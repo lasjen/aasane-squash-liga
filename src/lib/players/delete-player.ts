@@ -87,6 +87,7 @@ export async function anonymizePlayer(tx: Transaction, playerId: number) {
       isMember: false,
       ranking: null,
       wantsWomensLeague: false,
+      isJunior: false,
       deletedAt: new Date(),
     })
     .where(eq(schema.players.id, playerId));

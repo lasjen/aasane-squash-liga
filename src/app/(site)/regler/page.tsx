@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { WithLeagueSettings } from "@/components/league-settings";
 import { deadlineLabel } from "@/lib/dates";
 import { MIN_LEAGUE_PLAYERS, MIN_PLAYERS } from "@/lib/groups";
-import { MIN_WOMENS_LEAGUE_PLAYERS, WOMENS_LEAGUE_CHECKBOX_LABEL } from "@/lib/leagues";
+import { JUNIOR_SIGNUP_MESSAGE, MIN_WOMENS_LEAGUE_PLAYERS, WOMENS_LEAGUE_CHECKBOX_LABEL } from "@/lib/leagues";
 import { LEVEL_LABELS, LEVELS } from "@/lib/player-options";
 import { setsToWin } from "@/lib/score";
 
@@ -106,6 +106,10 @@ export default function RulesPage() {
         </ul>
       </Section>
 
+      <Section title="Juniorer">
+        <p>{JUNIOR_SIGNUP_MESSAGE} Juniorer er ikke med i rankingen.</p>
+      </Section>
+
       <Section title="Kamper">
         <p>
           Kampene spilles best av{" "}
@@ -174,7 +178,12 @@ export default function RulesPage() {
             Rankingen oppdateres når runden avsluttes. Spillerne som var med, bytter plass etter
             resultatlisten.
           </li>
-          <li>Spillere som ikke var med i runden, rykker 2 plasser ned.</li>
+          <li>
+            Ingen kan rykke mer enn{" "}
+            <WithLeagueSettings>{(s) => s.maxRankingRise}</WithLeagueSettings> plasser opp etter
+            en runde. Den som ville rykket lenger, stopper der, og de andre fordeles rundt.
+          </li>
+          <li>Spillere som ikke var med i runden, rykker opptil 2 plasser ned.</li>
           <li>
             Nye spillere får plass nederst i rankingen, sortert etter nivået de oppga
             ({levelsBestFirst}).
