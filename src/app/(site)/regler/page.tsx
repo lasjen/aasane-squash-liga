@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 import { WithLeagueSettings } from "@/components/league-settings";
+import { AMERICAN_BYE_POINTS, AMERICAN_POINTS, DEFAULT_LAST_START_MINUTES } from "@/lib/american";
 import { deadlineLabel } from "@/lib/dates";
 import { MIN_LEAGUE_PLAYERS, MIN_PLAYERS } from "@/lib/groups";
 import { JUNIOR_SIGNUP_MESSAGE, MIN_WOMENS_LEAGUE_PLAYERS, WOMENS_LEAGUE_CHECKBOX_LABEL } from "@/lib/leagues";
@@ -136,9 +137,44 @@ export default function RulesPage() {
         </ul>
       </Section>
 
+      <Section title="American">
+        <p>
+          Admin kan velge at en runde spilles som American i stedet for i grupper. Det står i så fall
+          ved runden under «Påmelding», sammen med om resultatet påvirker rankingen.
+        </p>
+        <ul className={list}>
+          <li>
+            Kampene er korte: dere spiller {AMERICAN_POINTS} ballvekslinger, og hver ballveksling gir ett
+            poeng. Ender kampen for eksempel 13–8, får spillerne 13 og 8 poeng.
+          </li>
+          <li>
+            I første omgang møter øvre halvdel av rankingen nedre halvdel. Deretter møter nr. 1 i
+            tabellen nr. 2, nr. 3 møter nr. 4 og så videre. Dere møter helst ikke samme motstander to
+            ganger.
+          </li>
+          <li>
+            Er dere et oddetall, står én over i hver omgang og får {AMERICAN_BYE_POINTS} poeng.
+          </li>
+          <li>
+            Tabellen avgjøres av flest poeng, så flest seire, så innbyrdes oppgjør når bare to står
+            likt, og til slutt ranking før runden.
+          </li>
+          <li>
+            Runden har enten et fast antall omganger eller spilles til tiden er ute. Spilles den til
+            tiden er ute, må en av spillerne trykke «Start kamp» under «Liga» før fristen, vanligvis{" "}
+            {DEFAULT_LAST_START_MINUTES} minutter før slutt. En kamp som ikke startes i tide, eller som
+            ikke blir spilt ferdig, gir {AMERICAN_BYE_POINTS} poeng til begge.
+          </li>
+          <li>
+            Alle spiller sammen, også de som ellers spiller dameliga. Dameligaens ranking endres ikke.
+          </li>
+          <li>Trekker du deg underveis, beholder du poengene du har fått.</li>
+        </ul>
+      </Section>
+
       <Section title="Resultater">
         <ul className={list}>
-          <li>Du registrerer resultatet for egne kamper under «Liga», som antall vunne sett.</li>
+          <li>Du registrerer resultatet for egne kamper under «Liga», som antall vunne sett, eller poeng i American.</li>
           <li>
             Motspilleren bekrefter resultatet, eller retter det. Retter motspilleren, må du
             bekrefte det nye resultatet.
@@ -147,7 +183,10 @@ export default function RulesPage() {
             Et bekreftet resultat kan bare endres av admin. Admin kan også registrere resultater
             selv.
           </li>
-          <li>Runden avsluttes når alle kampene har resultat.</li>
+          <li>
+            Runden avsluttes når alle kampene har resultat. Unntaket er American som spilles til tiden er
+            ute.
+          </li>
         </ul>
       </Section>
 
@@ -176,7 +215,7 @@ export default function RulesPage() {
         <ul className={list}>
           <li>
             Rankingen oppdateres når runden avsluttes. Spillerne som var med, bytter plass etter
-            resultatlisten.
+            resultatlisten. En American-runde endrer bare rankingen hvis admin har valgt det.
           </li>
           <li>
             Ingen kan rykke mer enn{" "}

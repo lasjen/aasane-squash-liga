@@ -40,6 +40,10 @@ async function findOpenRoundFrom(from: string) {
         number: schema.rounds.number,
         status: schema.rounds.status,
         bestOf: schema.rounds.bestOf,
+        format: schema.rounds.format,
+        americanStages: schema.rounds.americanStages,
+        americanLastStartMinutes: schema.rounds.americanLastStartMinutes,
+        affectsRanking: schema.rounds.affectsRanking,
         maxPlayers: schema.rounds.maxPlayers,
         startsAt: schema.rounds.startsAt,
         endsAt: schema.rounds.endsAt,
@@ -106,6 +110,10 @@ export async function findStartedRound() {
       number: schema.rounds.number,
       playedOn: schema.rounds.playedOn,
       bestOf: schema.rounds.bestOf,
+      format: schema.rounds.format,
+      americanStages: schema.rounds.americanStages,
+      americanLastStartMinutes: schema.rounds.americanLastStartMinutes,
+      affectsRanking: schema.rounds.affectsRanking,
       maxPlayers: schema.rounds.maxPlayers,
       startsAt: schema.rounds.startsAt,
       endsAt: schema.rounds.endsAt,
@@ -245,6 +253,7 @@ export async function getGroups(roundId: number) {
       lastName: schema.players.lastName,
       ranking: schema.players.ranking,
       womenRanking: schema.players.womenRanking,
+      withdrawnStage: schema.roundGroupPlayers.withdrawnStage,
     })
     .from(schema.roundGroups)
     .leftJoin(schema.roundGroupPlayers, eq(schema.roundGroupPlayers.groupId, schema.roundGroups.id))
@@ -274,11 +283,19 @@ export async function getGroups(roundId: number) {
         firstName: row.firstName!,
         lastName: row.lastName!,
         ranking: row.league === "women" ? row.womenRanking : row.ranking,
+        withdrawnStage: row.withdrawnStage,
       });
     }
   }
   return [...groups.values()];
 }
 
-type GroupPlayer = { id: number; firstName: string; lastName: string; ranking: number | null };
+type GroupPlayer = {
+  id: number;
+  firstName: string;
+  lastName: string;
+  ranking: number | null;
+  /** Omgangen spilleren trakk seg i, i American. Ellers null. */
+  withdrawnStage: number | null;
+};
 export type RoundGroup = { id: number; league: League; number: number; label: string; players: GroupPlayer[] };

@@ -274,6 +274,9 @@ export const roundStatus = pgEnum("round_status", [
   "finished", // alle kamper er ferdig registrert
 ]);
 
+/** Spilleformen i en runde: grupper (vanlig liga) eller American (se src/lib/american.ts). */
+export const roundFormat = pgEnum("round_format", ["groups", "american"]);
+
 /** En kampkveld (torsdag) i en sesong. */
 export const rounds = pgTable(
   "rounds",
@@ -285,6 +288,16 @@ export const rounds = pgTable(
     number: smallint("number").notNull(),
     playedOn: date("played_on").notNull(),
     status: roundStatus("status").notNull().default("open"),
+    format: roundFormat("format").notNull().default("groups"),
+    /** Antall omganger i American når runden ikke spilles til tiden er ute. */
+    americanStages: smallint("american_stages").notNull().default(4),
+    /**
+     * American til tiden er ute: siste kampstart, i minutter før `endsAt`.
+     * Null betyr fast antall omganger (`americanStages`).
+     */
+    americanLastStartMinutes: smallint("american_last_start_minutes"),
+    /** Om resultatet endrer rankingen. Kan bare slås av i American. */
+    affectsRanking: boolean("affects_ranking").notNull().default(true),
     /** Kampformat: best av 3 eller best av 5 sett. */
     bestOf: smallint("best_of").notNull().default(3),
     /** Plasser i runden. De som melder seg på etter dette, står på venteliste. */
@@ -306,6 +319,9 @@ export const rounds = pgTable(
     check("rounds_time_check", sql`${t.startsAt} < ${t.endsAt}`),
     check("rounds_max_players_check", sql`${t.maxPlayers} BETWEEN 4 AND 64`),
     check("rounds_deadline_days_check", sql`${t.signupDeadlineDays} BETWEEN 0 AND 6`),
+    check("rounds_american_stages_check", sql`${t.americanStages} BETWEEN 2 AND 8`),
+    check("rounds_american_last_start_check", sql`${t.americanLastStartMinutes} BETWEEN 1 AND 60`),
+    check("rounds_affects_ranking_check", sql`${t.affectsRanking} OR ${t.format} = 'american'`),
   ],
 );
 
@@ -359,7 +375,10 @@ export const roundGroups = pgTable(
   ],
 );
 
-/** Hvilken gruppe en spiller er i. En spiller kan bare være i én gruppe per runde. */
+/**
+ * Hvilken gruppe en spiller er i. En spiller kan bare være i én gruppe per runde.
+ * I American er alle deltakerne i én gruppe (open, nummer 1).
+ */
 export const roundGroupPlayers = pgTable(
   "round_group_players",
   {
@@ -368,9 +387,12 @@ export const roundGroupPlayers = pgTable(
     playerId: integer("player_id")
       .notNull()
       .references(() => players.id, { onDelete: "cascade" }),
+    /** American: omgangen spilleren trakk seg i. Spilleren settes ikke opp etter den. Ellers null. */
+    withdrawnStage: smallint("withdrawn_stage"),
   },
   (t) => [
     primaryKey({ columns: [t.groupId, t.playerId] }),
+    check("round_group_players_withdrawn_stage_check", sql`${t.withdrawnStage} >= 1`),
     unique("round_group_players_round_player_unique").on(t.roundId, t.playerId),
     foreignKey({
       name: "round_group_players_group_fk",
@@ -404,6 +426,8 @@ export const roundResults = pgTable(
     losses: smallint("losses").notNull(),
     setsWon: smallint("sets_won").notNull(),
     setsLost: smallint("sets_lost").notNull(),
+    /** American: poeng til sammen, også for å stå over og for kamper som ikke ble spilt. Ellers null. */
+    points: smallint("points"),
     rankingBefore: integer("ranking_before"),
     rankingAfter: integer("ranking_after"),
   },
@@ -454,6 +478,8 @@ export const matches = pgTable(
       .references(() => roundGroups.id, { onDelete: "cascade" }),
     /** Rekkefølgen kampene spilles i innenfor gruppen, fra 1. */
     number: smallint("number").notNull(),
+    /** Omgangen i American, fra 1. Null i grupperunder. */
+    stage: smallint("stage"),
     player1Id: integer("player1_id").references(() => players.id, { onDelete: "restrict" }),
     player2Id: integer("player2_id").references(() => players.id, { onDelete: "restrict" }),
     player1SourceMatchId: integer("player1_source_match_id").references(
@@ -477,7 +503,16 @@ export const matches = pgTable(
     court: smallint("court"),
     status: matchStatus("status").notNull().default("scheduled"),
     winnerId: integer("winner_id").references(() => players.id, { onDelete: "restrict" }),
-    /** Vunne game for hver spiller, f.eks. 3 og 1. Null før resultatet er registrert. */
+    /**
+     * American til tiden er ute: når kampen ble startet, og av hvem (spiller eller admin).
+     * Null når kampen ikke er startet, og i alle andre runder.
+     */
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    startedById: integer("started_by_id").references(() => players.id, { onDelete: "set null" }),
+    /**
+     * Vunne game for hver spiller, f.eks. 3 og 1. I American (`stage` er satt) er dette poeng
+     * i stedet, f.eks. 13 og 8. Null før resultatet er registrert.
+     */
     player1Games: smallint("player1_games"),
     player2Games: smallint("player2_games"),
     /** Hvem som sist registrerte resultatet (spiller eller admin). */
@@ -496,9 +531,13 @@ export const matches = pgTable(
     check(
       "matches_games_check",
       sql`(${t.player1Games} IS NULL) = (${t.player2Games} IS NULL)
-        AND (${t.player1Games} IS NULL OR (${t.player1Games} BETWEEN 0 AND 3
-          AND ${t.player2Games} BETWEEN 0 AND 3 AND ${t.player1Games} <> ${t.player2Games}))`,
+        AND (${t.player1Games} IS NULL
+          OR (${t.stage} IS NULL AND ${t.player1Games} BETWEEN 0 AND 3
+            AND ${t.player2Games} BETWEEN 0 AND 3 AND ${t.player1Games} <> ${t.player2Games})
+          OR (${t.stage} IS NOT NULL AND ${t.player1Games} BETWEEN 0 AND 21
+            AND ${t.player2Games} BETWEEN 0 AND 21 AND ${t.player1Games} + ${t.player2Games} = 21))`,
     ),
+    check("matches_stage_check", sql`${t.stage} >= 1`),
     check(
       "matches_played_games_check",
       sql`${t.status} <> 'played' OR ${t.player1Games} IS NOT NULL`,

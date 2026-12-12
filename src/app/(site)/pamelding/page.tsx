@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { signUp, withdraw } from "@/app/actions/signup";
+import { AmericanInfo } from "@/components/american-info";
 import { PendingButton } from "@/components/pending-button";
 import { db, schema } from "@/db";
 import { requirePlayer } from "@/lib/auth/session";
@@ -101,6 +102,8 @@ async function Signup({
             Påmeldingsfrist {formatDeadline(shownDeadline)}
           </p>
         </div>
+
+        {round?.format === "american" && <AmericanInfo date={date} round={round} />}
 
         <SignupControls
           date={date}
@@ -297,6 +300,7 @@ function ClosedRound({
           {waiting > 0 && ` · ${waiting} på venteliste`}.
         </p>
       </div>
+      {round?.format === "american" && <AmericanInfo date={date} round={round} />}
       <SignupControls
         date={date}
         signups={signups}

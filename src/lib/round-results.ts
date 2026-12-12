@@ -3,6 +3,7 @@ import "server-only";
 import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { db, schema } from "@/db";
+import { getAmericanRound } from "@/lib/american-round";
 import { isWomensLeagueMember, LEAGUES, type League } from "@/lib/leagues";
 import { getLeagueSettings } from "@/lib/league-settings";
 import { touchRanking } from "@/lib/ranking-info";
@@ -21,8 +22,16 @@ type Snapshot = { playerId: number; ranking: number }[];
  *
  * Har runden damegrupper, får dameligaen sin egen resultatliste og ranking. Kvinnene som
  * spilte dameliga, beholder plassen sin i «Alle»-rankingen.
+ *
+ * I American er tabellen resultatlisten, og rankingen endres bare hvis runden påvirker den.
  */
 export async function saveRoundResults(tx: Transaction, roundId: number) {
+  const [round] = await tx
+    .select({ format: schema.rounds.format, affectsRanking: schema.rounds.affectsRanking })
+    .from(schema.rounds)
+    .where(eq(schema.rounds.id, roundId));
+  const american = round.format === "american";
+
   const members = await tx
     .select({
       groupId: schema.roundGroups.id,
@@ -68,13 +77,16 @@ export async function saveRoundResults(tx: Transaction, roundId: number) {
       groupStandings(
         inLeague.filter((m) => m.groupId === groupId).map((m) => m.playerId),
         matches.filter((m) => m.groupId === groupId),
-      ).map((standing, i) => ({ ...standing, groupNumber, groupPosition: i + 1 })),
+      ).map((standing, i) => ({
+        ...standing,
+        groupNumber,
+        groupPosition: i + 1,
+        points: null as number | null,
+      })),
     );
     return resultOrder(standings);
   };
-  const openResults = resultsFor("open");
   const { maxRankingRise } = await getLeagueSettings(tx);
-  const womenResults = resultsFor("women");
 
   // Låser spillerradene så ingen andre endrer rankingen samtidig.
   const players = await tx
@@ -118,7 +130,7 @@ export async function saveRoundResults(tx: Transaction, roundId: number) {
           women: stored.filter((x) => x.league === "women"),
         }
       : { open: current("ranking"), women: current("womenRanking") };
-  if (stored.length === 0) {
+  if (stored.length === 0 && round.affectsRanking) {
     const rows = LEAGUES.flatMap((league) => snapshots[league].map((x) => ({ roundId, league, ...x })));
     if (rows.length > 0) await tx.insert(schema.roundRankingSnapshots).values(rows);
   }
@@ -151,20 +163,34 @@ export async function saveRoundResults(tx: Transaction, roundId: number) {
     open: new Map(snapshots.open.map((x) => [x.playerId, x.ranking])),
     women: new Map(snapshots.women.map((x) => [x.playerId, x.ranking])),
   };
+  if (!round.affectsRanking) {
+    // Runden har ikke lagret rankingen for alle. Regnes den ut på nytt, gjelder plassene fra første gang.
+    const earlier = await tx
+      .select({ playerId: schema.roundResults.playerId, ranking: schema.roundResults.rankingBefore })
+      .from(schema.roundResults)
+      .where(eq(schema.roundResults.roundId, roundId));
+    if (earlier.length > 0) {
+      before.open = new Map(earlier.flatMap((x) => (x.ranking === null ? [] : [[x.playerId, x.ranking]])));
+    }
+  }
+
+  const openResults = american ? await americanResults(tx, roundId, before.open) : resultsFor("open");
+  const womenResults = american ? [] : resultsFor("women");
   const after: Record<League, Map<number, number>> = { open: new Map(), women: new Map() };
 
-  const isActive = (id: number) => active.has(id);
-  const openOrder = rankLeague(
-    snapshots.open,
-    "ranking",
-    isActive,
-    openResults.map((r) => r.playerId),
-    new Set(womenResults.map((r) => r.playerId)),
-  );
-  after.open = new Map(openOrder.map((id, i) => [id, i + 1]));
-  if (openOrder.length > 0) {
-    await setRanking(tx, "ranking", openOrder);
-    await touchRanking(tx, "open");
+  if (round.affectsRanking) {
+    const openOrder = rankLeague(
+      snapshots.open,
+      "ranking",
+      (id) => active.has(id),
+      openResults.map((r) => r.playerId),
+      new Set(womenResults.map((r) => r.playerId)),
+    );
+    after.open = new Map(openOrder.map((id, i) => [id, i + 1]));
+    if (openOrder.length > 0) {
+      await setRanking(tx, "ranking", openOrder);
+      await touchRanking(tx, "open");
+    }
   }
 
   // Dameligaens ranking endres bare i runder med damegrupper.
@@ -195,11 +221,27 @@ export async function saveRoundResults(tx: Transaction, roundId: number) {
       losses: r.losses,
       setsWon: r.setsWon,
       setsLost: r.setsLost,
+      points: r.points,
       rankingBefore: before[league].get(r.playerId) ?? null,
       rankingAfter: after[league].get(r.playerId) ?? null,
     }));
   const resultRows = [...rows("open", openResults), ...rows("women", womenResults)];
   if (resultRows.length > 0) await tx.insert(schema.roundResults).values(resultRows);
+}
+
+/** Resultatlisten i American: tabellen, der kamper uten resultat regnes som ikke spilt. */
+async function americanResults(tx: Transaction, roundId: number, rankingBefore: Map<number, number>) {
+  const { table } = await getAmericanRound(tx, roundId, { rankingBefore, finished: true });
+  return table.map((p, i) => ({
+    playerId: p.playerId,
+    wins: p.wins,
+    losses: p.losses,
+    setsWon: 0,
+    setsLost: 0,
+    points: p.points as number | null,
+    groupNumber: 1,
+    groupPosition: i + 1,
+  }));
 }
 
 /** Gir spillerne i `order` plass 1, 2, 3 … i rankingen (`ranking` eller `womenRanking`). */
@@ -216,19 +258,27 @@ async function setRanking(tx: Transaction, key: "ranking" | "womenRanking", orde
 /**
  * Hvorfor en avsluttet runde ikke kan endres, eller null hvis den kan det.
  * Bare den sist avsluttede runden kan endres, og ikke mens en annen runde er i gang,
- * ellers ville rankingen til senere runder bygge på feil grunnlag.
+ * ellers ville rankingen til senere runder bygge på feil grunnlag. Runder som ikke påvirker
+ * rankingen, låser ingen andre runder, og kan selv alltid endres.
  */
 export async function finishedRoundEditProblem(
   executor: typeof db | Transaction,
   roundId: number,
 ): Promise<string | null> {
-  const rounds = await executor
-    .select({ id: schema.rounds.id, status: schema.rounds.status, playedOn: schema.rounds.playedOn })
+  const all = await executor
+    .select({
+      id: schema.rounds.id,
+      status: schema.rounds.status,
+      playedOn: schema.rounds.playedOn,
+      affectsRanking: schema.rounds.affectsRanking,
+    })
     .from(schema.rounds)
     .where(inArray(schema.rounds.status, ["started", "finished"]));
 
-  const round = rounds.find((r) => r.id === roundId);
+  const round = all.find((r) => r.id === roundId);
   if (!round || round.status !== "finished") return "Runden er ikke avsluttet.";
+  if (!round.affectsRanking) return null;
+  const rounds = all.filter((r) => r.affectsRanking);
   if (rounds.some((r) => r.status === "started")) {
     return "En runde er i gang. Resultater i avsluttede runder kan ikke endres før den er avsluttet.";
   }

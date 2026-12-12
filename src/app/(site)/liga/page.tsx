@@ -9,6 +9,7 @@ import { formatRoundDateTime } from "@/lib/dates";
 import { getRoundMatches } from "@/lib/round-matches";
 import { findStartedRound, getGroups } from "@/lib/rounds";
 
+import { AmericanLeague } from "./american-league";
 import { MyMatch } from "./my-match";
 
 export const metadata: Metadata = { title: "Liga – Torsdagsligaen" };
@@ -35,6 +36,25 @@ async function League() {
         <p className="text-zinc-600 dark:text-zinc-400">
           Ingen runde er i gang nå. Liga-siden åpner når en admin starter runden.
         </p>
+      </>
+    );
+  }
+
+  const heading = (
+    <>
+      <p className="text-sm font-medium uppercase tracking-wide text-zinc-500">Runde {round.number} · i gang</p>
+      <h1 className="text-2xl font-semibold tracking-tight first-letter:uppercase">
+        {formatRoundDateTime(round.playedOn, round.startsAt, round.endsAt)}
+      </h1>
+      {round.timeNote && <p className="text-zinc-600 dark:text-zinc-400">{round.timeNote}</p>}
+    </>
+  );
+
+  if (round.format === "american") {
+    return (
+      <>
+        <div className="flex flex-col gap-1">{heading}</div>
+        <AmericanLeague round={round} meId={me.id} />
       </>
     );
   }
@@ -66,13 +86,7 @@ async function League() {
   return (
     <>
       <div className="flex flex-col gap-1">
-        <p className="text-sm font-medium uppercase tracking-wide text-zinc-500">
-          Runde {round.number} · i gang
-        </p>
-        <h1 className="text-2xl font-semibold tracking-tight first-letter:uppercase">
-          {formatRoundDateTime(round.playedOn, round.startsAt, round.endsAt)}
-        </h1>
-        {round.timeNote && <p className="text-zinc-600 dark:text-zinc-400">{round.timeNote}</p>}
+        {heading}
         <p className="text-zinc-600 dark:text-zinc-400">
           {myGroup ? `Du spiller i ${myGroup.label.toLowerCase()}.` : "Du er ikke med i denne runden."}
         </p>

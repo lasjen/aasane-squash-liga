@@ -192,7 +192,7 @@ async function NextRound() {
         </p>
         {started.timeNote && <p className="text-zinc-600 dark:text-zinc-400">{started.timeNote}</p>}
         <p className="text-zinc-600 dark:text-zinc-400">
-          Gruppene og kampene er satt opp. Logg inn for å se kampene og registrere resultater.
+          Kampene er satt opp. Logg inn for å se kampene og registrere resultater.
         </p>
       </section>
     );

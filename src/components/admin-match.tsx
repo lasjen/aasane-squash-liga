@@ -1,23 +1,33 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useActionState, useCallback, useState } from "react";
 
 import type { ResultState } from "@/app/actions/results";
+import { PointsForm } from "@/components/points-form";
 import { ScoreForm } from "@/components/score-form";
+import { formatClock } from "@/lib/dates";
 import { describeSource } from "@/lib/match-plan";
 import type { MatchSide, RoundMatch } from "@/lib/round-matches";
 
 const sideName = (side: MatchSide) => (side.kind === "player" ? side.name : describeSource(side.source));
 
-/** En kamp i admin-oversikten, med resultat og mulighet for å registrere eller endre det. */
+/**
+ * En kamp i admin-oversikten, med resultat og mulighet for å registrere eller endre det.
+ * I American (`stage` er satt) er resultatet poeng. `startAction` er med når kampene må startes
+ * før en frist, og `unplayed` betyr at kampen ikke spilles, så begge får poeng for den.
+ */
 export function AdminMatch({
   match,
   bestOf,
   saveAction,
+  startAction,
+  unplayed = false,
 }: {
   match: RoundMatch;
   bestOf: number;
   saveAction: (prev: ResultState, formData: FormData) => Promise<ResultState>;
+  startAction?: () => Promise<ResultState>;
+  unplayed?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const close = useCallback(() => setEditing(false), []);
@@ -47,6 +57,10 @@ export function AdminMatch({
             {match.awaitingConfirmation ? "venter på bekreftelse" : "✓"}
           </span>
         )}
+        {!hasResult && unplayed && <span className="text-zinc-500">Ikke spilt</span>}
+        {!hasResult && !unplayed && startAction && (
+          <MatchStart startedAt={match.startedAt} startAction={startAction} />
+        )}
         {ready && !editing && (
           <button type="button" onClick={() => setEditing(true)} className="font-medium underline">
             {hasResult ? "Endre" : "Registrer"}
@@ -55,18 +69,56 @@ export function AdminMatch({
       </div>
       {editing && (
         <div className="pl-16">
-          <ScoreForm
-            action={saveAction}
-            player1Name={p1}
-            player2Name={p2}
-            bestOf={bestOf}
-            defaultGames={[match.player1Games, match.player2Games]}
-            submitLabel="Lagre resultat"
-            onSaved={close}
-            onCancel={close}
-          />
+          {match.stage !== null ? (
+            <PointsForm
+              action={saveAction}
+              player1Name={p1}
+              player2Name={p2}
+              defaultPoints={[match.player1Games, match.player2Games]}
+              submitLabel="Lagre resultat"
+              onSaved={close}
+              onCancel={close}
+            />
+          ) : (
+            <ScoreForm
+              action={saveAction}
+              player1Name={p1}
+              player2Name={p2}
+              bestOf={bestOf}
+              defaultGames={[match.player1Games, match.player2Games]}
+              submitLabel="Lagre resultat"
+              onSaved={close}
+              onCancel={close}
+            />
+          )}
         </div>
       )}
     </li>
+  );
+}
+
+/** Når kampen ble startet, eller knappen for å starte den. */
+function MatchStart({
+  startedAt,
+  startAction,
+}: {
+  startedAt: Date | null;
+  startAction: () => Promise<ResultState>;
+}) {
+  const [state, action, pending] = useActionState(startAction, undefined);
+  if (startedAt) {
+    return <span className="text-zinc-600 dark:text-zinc-400">Startet {formatClock(startedAt)}</span>;
+  }
+  return (
+    <form action={action} className="flex items-baseline gap-2">
+      {state?.error && (
+        <span role="alert" className="text-red-700 dark:text-red-400">
+          {state.error}
+        </span>
+      )}
+      <button type="submit" disabled={pending} className="font-medium underline disabled:opacity-60">
+        {pending ? "Starter …" : "Start kamp"}
+      </button>
+    </form>
   );
 }

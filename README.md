@@ -56,14 +56,14 @@ PostgreSQL kjører i Docker (`docker-compose.yml`). Vi bruker
 | `seasons`          | Sesonger av ligaen, f.eks. «Høst 2026»                         |
 | `divisions`        | Divisjoner per sesong, nivå 1 er øverst                        |
 | `division_players` | Hvilken divisjon en spiller er i (maks én per sesong)          |
-| `rounds`           | Kampkvelder (torsdager) i en sesong, med status, kampformat og klokkeslett |
+| `rounds`           | Kampkvelder (torsdager) i en sesong, med status, spilleform, kampformat og klokkeslett |
 | `round_signups`    | Hvem som har meldt seg på en runde                             |
 | `cancelled_dates`  | Torsdager uten liga, med valgfri melding til spillerne         |
 | `round_groups`     | Gruppene i en startet runde, gruppe 1 øverst, per liga         |
-| `round_group_players` | Hvilken gruppe hver spiller er i                            |
-| `round_results`    | Resultatliste per liga for avsluttede runder, med ranking før og etter |
+| `round_group_players` | Hvilken gruppe hver spiller er i, og omgangen en spiller trakk seg i (American) |
+| `round_results`    | Resultatliste per liga for avsluttede runder, med ranking før og etter, og poeng i American |
 | `round_ranking_snapshots` | Rankingene (Alle og dameliga) slik de var før runden ble avsluttet |
-| `matches`          | Kamper i en gruppe, med status og vinner                       |
+| `matches`          | Kamper i en gruppe, med status og vinner, og omgang og starttid i American |
 | `match_games`      | Poeng per game i en kamp (best av fem)                         |
 | `sessions`         | Innloggingsøkter (lagrer bare en hash av tokenet)              |
 | `league_settings`  | Standardverdier admin setter under Innstillinger (én rad)      |
@@ -80,12 +80,32 @@ alltid stemmer med resultatene.
 4. Kjør `npm run db:migrate` lokalt og test.
 5. Commit både skjemaendringen og SQL-filen i samme commit.
 
-Ved utrulling kjøres `npm run db:migrate` før den nye versjonen av appen
-startes. Bare migrasjoner som ikke er kjørt fra før blir kjørt, og
+Ved utrulling til produksjon kjøres `npm run db:migrate` automatisk før appen
+bygges (se Utrulling under). Bare migrasjoner som ikke er kjørt fra før blir kjørt, og
 Drizzle holder oversikt i tabellen `drizzle.__drizzle_migrations`.
 
 Ikke rediger en migrasjon som allerede er kjørt i produksjon. Lag en ny i
 stedet.
+
+### Utrulling (Vercel og Neon)
+
+Appen kjører på Vercel og databasen hos Neon. Byggekommandoen i `vercel.json`
+kjører migrasjonene før `npm run build`, men bare i produksjon
+(`VERCEL_ENV=production`). Feiler migreringen, stopper bygget, og den gamle
+versjonen fortsetter å kjøre.
+
+| Variabel i Vercel       | Brukes til                                                    |
+| ----------------------- | ------------------------------------------------------------- |
+| `DATABASE_URL`          | Appen. Adressen med pooler (`-pooler` i vertsnavnet)           |
+| `DATABASE_URL_UNPOOLED` | Migrasjonene. Direkte adresse, uten `-pooler`. Mangler den, brukes `DATABASE_URL` |
+
+- Forhåndsvisninger (Preview) kjører ikke migrasjoner. Gi dem en egen database,
+  f.eks. en gren i Neon, så de ikke leser og endrer ekte data. Nye migrasjoner
+  må kjøres mot den for hånd.
+- Les SQL-filene i `drizzle/` før merge. De kjøres mot produksjon uten
+  bekreftelse.
+- Den gamle versjonen kjører til bygget er ferdig, så migrasjonen må fungere
+  med begge versjonene. Del sletting og nye navn på kolonner over to utrullinger.
 
 ### Testdata
 
@@ -200,9 +220,11 @@ Passordbytte logger spilleren ut på alle andre enheter.
 
 Fanen «Ligarunde» på `/admin/runde` styrer runden. Den har to underfaner:
 «Spillere» (standard) med påmelding, venteliste, grupper og kamper, og
-«Innstillinger» (`?fane=innstillinger`) med kampformat, maks antall
+«Innstillinger» (`?fane=innstillinger`) med spilleform, kampformat, maks antall
 deltakere, klokkeslett, påmeldingsfrist og «Avlys denne torsdagen».
 
+- **Spilleform:** grupper (standard) eller American, se under. Kan endres til runden
+  er startet.
 - **Klokkeslett:** runden vises som «torsdag 22. oktober (18:30 – 20:00)» på
   forsiden, Påmelding, Liga og Ligarunde. Admin kan endre fra og til for runden
   med en valgfri melding til spillerne, som vises under datoen.
@@ -238,6 +260,25 @@ deltakere, klokkeslett, påmeldingsfrist og «Avlys denne torsdagen».
   avlysninger i en egen liste.
 - **Avslutt runde** lager resultatlisten, oppdaterer rankingen og åpner
   påmeldingen til neste runde. Knappen er sperret til alle kampene har resultat.
+
+### American
+
+En runde kan spilles som American i stedet for i grupper. Reglene er ren logikk i
+`src/lib/american.ts` (med tester), og databasedelen ligger i `src/lib/american-round.ts`.
+
+- **Kamper** på 21 poeng til sammen. Poengene lagres i `matches.player1_games` og
+  `player2_games`, og `matches.stage` er omgangen. Alle deltakerne er i én gruppe.
+- **Omganger:** omgang 1 er øvre mot nedre halvdel av rankingen. Admin starter hver nye
+  omgang, og da møtes naboene i tabellen, helst uten omkamper. Ved oddetall står én over.
+- **Lengde:** et fast antall omganger (2–8), eller til tiden er ute. Da må en av spillerne
+  eller admin trykke «Start kamp» før fristen (standard 10 minutter før runden slutter).
+  Serverens klokke avgjør.
+- **11 poeng** gis for å stå over, og til begge i en kamp som ikke ble spilt eller ikke ble
+  spilt ferdig. Det lagres ikke på kampen, men regnes ut i tabellen.
+- **Ranking:** admin må velge om resultatet skal påvirke rankingen (`rounds.affects_ranking`).
+  Gjør det ikke det, endres ingen plasser, og runden låser ikke retting av tidligere runder.
+  Dameligaens ranking endres aldri.
+- **Trekk spiller** erstatter Edit etter start. Poengene beholdes, og det kan ikke angres.
 
 ### Innstillinger (admin)
 
@@ -277,7 +318,7 @@ Avsluttede runder vises under fanen «Resultater» for både spillere
 registrere og rette resultater. Resultatlisten og rankingen regnes da ut på
 nytt fra rankingen før runden (`round_ranking_snapshots`), så utregningen gir
 samme svar uansett hvor mange ganger den gjøres. Det går bare for den sist
-avsluttede runden, og ikke mens en annen runde er i gang. Runder som ble
+avsluttede runden som påvirker rankingen, og ikke mens en slik runde er i gang. Runder som ble
 avsluttet før rankingen ble lagret, bruker dagens ranking som utgangspunkt.
 
 Mens en runde er i gang, havner spillerne på `/liga` etter innlogging og ser

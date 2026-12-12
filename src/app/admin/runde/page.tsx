@@ -16,6 +16,7 @@ import {
   setRoundFormat,
   setRoundDeadline,
   setRoundMaxPlayers,
+  setRoundPlayFormat,
   setRoundTime,
   startRound,
 } from "@/app/actions/admin-round";
@@ -24,6 +25,7 @@ import { AdminMatch } from "@/components/admin-match";
 import { ConfirmButton } from "@/components/confirm-button";
 import { PendingButton } from "@/components/pending-button";
 import { db, schema } from "@/db";
+import { DEFAULT_AMERICAN_STAGES, MAX_AMERICAN_STAGES, MAX_LAST_START_MINUTES, MIN_AMERICAN_STAGES } from "@/lib/american";
 import { requireOperator } from "@/lib/auth/admin-session";
 import {
   deadlineLabel,
@@ -48,7 +50,11 @@ import { BEST_OF_OPTIONS } from "@/lib/score";
 import { getRoundMatches } from "@/lib/round-matches";
 import { findAdminRound, getGroups, getSignups, roundDeadline } from "@/lib/rounds";
 
+import { AmericanPreview } from "./american-preview";
+import { AmericanStarted } from "./american-started";
 import { CancelRoundButton } from "./cancel-round-button";
+import { type PlayFormat, PlayFormatForm } from "./play-format-form";
+import { linkButton, primaryButton, removeButton, secondaryButton, smallButton } from "./styles";
 
 export const metadata: Metadata = { title: "Ligarunde – Admin – Torsdagsligaen" };
 
@@ -56,8 +62,8 @@ type Params = Record<string, string | string[] | undefined>;
 
 /** Faste meldinger. Bare kjente nøkler vises, aldri tekst fra URL-en. */
 const MESSAGES: Record<string, (params: Params) => string> = {
-  startet: () => "Runden er startet, og gruppene og kampene er satt opp.",
-  restartet: () => "Gruppene og kampene er satt opp på nytt.",
+  startet: () => "Runden er startet, og kampene er satt opp.",
+  restartet: () => "Kampene er satt opp på nytt.",
   reset: () =>
     "Runden er satt tilbake til før start. Påmeldingen er åpen igjen, og du kan starte runden på nytt når du vil.",
   "reset-for-sent": () =>
@@ -78,6 +84,23 @@ const MESSAGES: Record<string, (params: Params) => string> = {
   "ukjent-tid": () => "Skriv klokkeslettene som tt:mm.",
   "tid-rekkefolge": () => "Slutten må være etter starten.",
   "mangler-resultater": () => "Runden kan ikke avsluttes før alle kampene har resultat.",
+  "uavklarte-kamper": () =>
+    "Noen kamper uten resultat er startet eller kan fortsatt startes. Registrer resultatene, eller avslutt uten dem.",
+  "ny-omgang": () => "Neste omgang er satt opp.",
+  "omgang-passert": () => "Omgangen var allerede satt opp. Se oppdatert status under.",
+  "omgang-mangler-resultater": () => "Neste omgang kan ikke settes opp før alle kampene har resultat.",
+  "siste-omgang": () => "Siste omgang er spilt. Avslutt runden.",
+  "kampstart-passert": () => "Fristen for å starte kamper har gått ut, så det kan ikke settes opp en ny omgang.",
+  "for-faa-spillere": () => "Det er for få spillere igjen til en ny omgang. Avslutt runden.",
+  trukket: () => "Spilleren er trukket fra runden. Poengene så langt beholdes.",
+  "ukjent-spiller": () => "Spilleren er ikke med i runden, eller er allerede trukket.",
+  "american-laast": () => "Spillerne kan ikke endres etter at en American-runde er startet. Trekk spilleren i stedet.",
+  spilleform: () => "Spilleformen er lagret.",
+  "ukjent-spilleform": () => "Velg grupper eller American.",
+  "velg-ranking": () => "Velg om resultatet skal påvirke rankingen.",
+  "ukjent-omganger": () => `Antall omganger må være mellom ${MIN_AMERICAN_STAGES} og ${MAX_AMERICAN_STAGES}.`,
+  "ukjent-kampstart": () => `Siste kampstart må være mellom 1 og ${MAX_LAST_START_MINUTES} minutter før slutt.`,
+  "kampstart-for-tidlig": () => "Siste kampstart må være etter at runden har startet. Endre klokkeslettet eller antall minutter.",
   avlyst: (params) => {
     const removed = Number(params.slettet) || 0;
     return `Torsdagen er avlyst${
@@ -92,15 +115,6 @@ const MESSAGES: Record<string, (params: Params) => string> = {
   antall: (params) =>
     groupSizeProblem(Number(params.antall)) ?? "Antallet spillere går ikke opp i grupper.",
 };
-
-const smallButton =
-  "rounded-md border border-zinc-300 px-2.5 py-1 text-sm font-medium transition hover:bg-zinc-50 disabled:opacity-60 dark:border-zinc-700 dark:hover:bg-zinc-900";
-const primaryButton =
-  "rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-700 disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300";
-const secondaryButton =
-  "rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium transition hover:bg-zinc-50 disabled:opacity-60 dark:border-zinc-700 dark:hover:bg-zinc-900";
-const linkButton = "text-sm font-medium underline disabled:opacity-60";
-const removeButton = "text-sm font-medium text-red-700 underline disabled:opacity-60 dark:text-red-400";
 
 export default function AdminRoundPage({ searchParams }: PageProps<"/admin/runde">) {
   return (
@@ -120,6 +134,14 @@ async function AdminRound({ searchParams }: { searchParams: Promise<Params> }) {
   const startsAt = round?.startsAt ?? settings.startsAt;
   const endsAt = round?.endsAt ?? settings.endsAt;
   const maxPlayers = round?.maxPlayers ?? settings.maxPlayers;
+
+  const playFormat: PlayFormat = {
+    format: round?.format ?? "groups",
+    americanStages: round?.americanStages ?? DEFAULT_AMERICAN_STAGES,
+    americanLastStartMinutes: round?.americanLastStartMinutes ?? null,
+    affectsRanking: round?.affectsRanking ?? true,
+  };
+  const american = playFormat.format === "american";
 
   const deadline = roundDeadline({ date, round }, settings);
   const tab: Tab = params.fane === "innstillinger" ? "innstillinger" : "spillere";
@@ -160,7 +182,23 @@ async function AdminRound({ searchParams }: { searchParams: Promise<Params> }) {
 
       {tab === "innstillinger" ? (
         <>
-          <FormatForm date={date} bestOf={round?.bestOf ?? settings.bestOf} roundId={round?.id ?? null} />
+          {started ? (
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              Spilleform:{" "}
+              <span className="font-medium text-zinc-900 dark:text-zinc-100">{describePlayFormat(playFormat)}</span>{" "}
+              (låst fordi runden er startet)
+            </p>
+          ) : (
+            <PlayFormatForm
+              key={JSON.stringify(playFormat)}
+              saved={playFormat}
+              action={setRoundPlayFormat.bind(null, date)}
+            />
+          )}
+
+          {!american && (
+            <FormatForm date={date} bestOf={round?.bestOf ?? settings.bestOf} roundId={round?.id ?? null} />
+          )}
 
           {!started && <MaxPlayersForm date={date} maxPlayers={maxPlayers} />}
 
@@ -182,20 +220,32 @@ async function AdminRound({ searchParams }: { searchParams: Promise<Params> }) {
             />
           )}
         </>
+      ) : started && american ? (
+        <AmericanStarted round={{ ...round, playedOn: date }} />
       ) : started ? (
         <StartedRound roundId={round.id} bestOf={round.bestOf} editing={params.rediger === "1"} />
       ) : (
-        <OpenRound date={date} roundId={round?.id ?? null} maxPlayers={maxPlayers} />
+        <OpenRound date={date} roundId={round?.id ?? null} maxPlayers={maxPlayers} playFormat={playFormat} />
       )}
     </>
   );
+}
+
+/** Spilleformen i én setning, f.eks. «American, 4 omganger, påvirker ikke rankingen». */
+function describePlayFormat(f: PlayFormat) {
+  if (f.format === "groups") return "Grupper";
+  const length =
+    f.americanLastStartMinutes === null
+      ? `${f.americanStages} omganger`
+      : `til tiden er ute (siste kampstart ${f.americanLastStartMinutes} minutter før slutt)`;
+  return `American, ${length}, ${f.affectsRanking ? "påvirker" : "påvirker ikke"} rankingen`;
 }
 
 type Tab = "spillere" | "innstillinger";
 
 /**
  * Underfanene på Ligarunde: «Spillere» (påmelding, grupper og kamper) er valgt som standard,
- * «Innstillinger» har kampformat, maks antall, klokkeslett, påmeldingsfrist og avlysning av runden.
+ * «Innstillinger» har spilleform, kampformat, maks antall, klokkeslett, påmeldingsfrist og avlysning av runden.
  */
 function RoundTabs({ tab }: { tab: Tab }) {
   const tabs: { key: Tab; label: string; href: string }[] = [
@@ -395,20 +445,27 @@ async function OpenRound({
   date,
   roundId,
   maxPlayers,
+  playFormat,
 }: {
   date: string;
   roundId: number | null;
   maxPlayers: number;
+  playFormat: PlayFormat;
 }) {
+  const american = playFormat.format === "american";
   const signups = roundId ? await getSignups(roundId) : [];
   const participants = signups.slice(0, maxPlayers);
   const waitlist = signups.slice(maxPlayers);
   const others = await activePlayersExcept(new Set(signups.map((s) => s.playerId)));
-  const { women } = splitLeagues(participants);
-  const wantWomen = participants.filter(isWomensLeagueMember).length;
+  // I American spiller alle sammen, uten damegrupper.
+  const { women } = american ? { women: [] } : splitLeagues(participants);
+  const wantWomen = american ? 0 : participants.filter(isWomensLeagueMember).length;
   const inWomensLeague = new Set(women.map((p) => p.playerId));
   // Med dameliga holder 3 spillere i hver liga, så regelen for antall gjelder bare uten.
-  const problem = women.length > 0 ? null : groupSizeProblem(participants.length);
+  const problem =
+    women.length > 0 || (american && participants.length >= MIN_PLAYERS)
+      ? null
+      : groupSizeProblem(participants.length);
 
   return (
     <>
@@ -425,6 +482,13 @@ async function OpenRound({
           </button>
         )}
         {problem && <p className="text-sm text-zinc-600 dark:text-zinc-400">{problem}</p>}
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          Spilleform:{" "}
+          <span className="font-medium text-zinc-900 dark:text-zinc-100">{describePlayFormat(playFormat)}</span>{" "}
+          <Link href="/admin/runde?fane=innstillinger" className="underline">
+            Endre
+          </Link>
+        </p>
       </div>
 
       {wantWomen > 0 && (
@@ -437,7 +501,11 @@ async function OpenRound({
         </p>
       )}
 
-      <DrawPreview participants={participants} />
+      {american ? (
+        participants.length >= MIN_PLAYERS && <AmericanPreview participants={participants} />
+      ) : (
+        <DrawPreview participants={participants} />
+      )}
 
       <PlayerSection title={`Påmeldte (${participants.length}/${maxPlayers})`} empty="Ingen har meldt seg på ennå.">
         {participants.map((p, i) => (

@@ -1,4 +1,5 @@
-// Kjører alle nye migrasjoner i ./drizzle mot DATABASE_URL.
+// Kjører alle nye migrasjoner i ./drizzle mot databasen. Bruker DATABASE_URL_UNPOOLED hvis den
+// finnes (direkte tilkobling til Neon, uten pooler), ellers DATABASE_URL.
 // Bruker bare produksjonsavhengigheter, så det kan kjøres i deploy-steget.
 import nextEnv from "@next/env";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -7,7 +8,7 @@ import pg from "pg";
 
 nextEnv.loadEnvConfig(process.cwd());
 
-const url = process.env.DATABASE_URL;
+const url = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
 if (!url) {
   console.error("DATABASE_URL mangler.");
   process.exit(1);
