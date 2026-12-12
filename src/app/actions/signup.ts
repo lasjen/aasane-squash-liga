@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 
 import { db, schema } from "@/db";
 import { requirePlayer } from "@/lib/auth/session";
-import { ensureRound, findSignupRounds } from "@/lib/rounds";
+import { ensureRound, findSignupRounds, isBlockedJunior } from "@/lib/rounds";
 
 /**
  * Sjekker at runden spilleren så på siden fortsatt er åpen for påmelding: neste runde, eller
@@ -22,25 +22,27 @@ async function assertOpenRound(date: string) {
 
 export async function signUp(date: string) {
   const player = await requirePlayer();
-  await assertOpenRound(date);
+  const { round: shown } = await assertOpenRound(date);
 
   const [{ active, isJunior }] = await db
     .select({ active: schema.players.active, isJunior: schema.players.isJunior })
     .from(schema.players)
     .where(eq(schema.players.id, player.id));
   if (!active) redirect("/pamelding?melding=pause");
-  if (isJunior) redirect("/pamelding?melding=junior");
+  // Finnes ikke runden ennå, har ingen åpnet den for juniorer.
+  if (isJunior && !shown?.allowsJuniors) redirect("/pamelding?melding=junior");
 
-  const started = await db.transaction(async (tx) => {
+  const problem = await db.transaction(async (tx) => {
     const round = await ensureRound(tx, date);
-    if (round.status !== "open") return true;
+    if (round.status !== "open") return "runden-er-startet";
+    if (await isBlockedJunior(tx, round.id, player.id)) return "junior";
     await tx
       .insert(schema.roundSignups)
       .values({ roundId: round.id, playerId: player.id })
       .onConflictDoNothing();
-    return false;
+    return null;
   });
-  if (started) redirect("/pamelding?melding=runden-er-startet");
+  if (problem) redirect(`/pamelding?melding=${problem}`);
 
   refresh();
 }

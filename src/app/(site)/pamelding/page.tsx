@@ -85,7 +85,7 @@ async function Signup({
           endsAt={current.round?.endsAt ?? settings.endsAt}
           playerId={player.id}
           active={me?.active ?? false}
-          junior={me?.isJunior ?? false}
+          junior={(me?.isJunior ?? false) && !current.round?.allowsJuniors}
         />
       )}
 
@@ -100,6 +100,7 @@ async function Signup({
           {round?.timeNote && <p className="text-zinc-600 dark:text-zinc-400">{round.timeNote}</p>}
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
             Påmeldingsfrist {formatDeadline(shownDeadline)}
+            {round?.allowsJuniors && ". Runden er åpen for juniorer."}
           </p>
         </div>
 
@@ -111,7 +112,7 @@ async function Signup({
           maxPlayers={maxPlayers}
           playerId={player.id}
           active={me?.active ?? false}
-          junior={me?.isJunior ?? false}
+          junior={(me?.isJunior ?? false) && !round?.allowsJuniors}
         />
       </section>
 
@@ -209,6 +210,7 @@ function SignupControls({
   maxPlayers: number;
   playerId: number;
   active: boolean;
+  /** Spilleren er junior, og runden er ikke åpen for juniorer. */
   junior: boolean;
 }) {
   const position = signups.findIndex((s) => s.playerId === playerId) + 1;
@@ -298,6 +300,7 @@ function ClosedRound({
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           Påmeldingsfristen gikk ut {deadline}. {taken} av {maxPlayers} plasser tatt
           {waiting > 0 && ` · ${waiting} på venteliste`}.
+          {round?.allowsJuniors && " Runden er åpen for juniorer."}
         </p>
       </div>
       {round?.format === "american" && <AmericanInfo date={date} round={round} />}

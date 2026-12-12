@@ -15,6 +15,7 @@ import {
   restartRound,
   setRoundFormat,
   setRoundDeadline,
+  setRoundJuniors,
   setRoundMaxPlayers,
   setRoundPlayFormat,
   setRoundTime,
@@ -73,7 +74,10 @@ const MESSAGES: Record<string, (params: Params) => string> = {
   flyttet: () => "Spilleren er flyttet.",
   "ukjent-gruppe": () => "Fant ikke gruppen.",
   "velg-spiller": () => "Velg en spiller å legge til.",
-  junior: () => "Juniorer kan foreløpig ikke være med i runder.",
+  junior: () => "Runden er ikke åpen for juniorer. Det kan endres under Innstillinger før runden startes.",
+  "juniorer-tillatt": () => "Runden er åpen for juniorer.",
+  "juniorer-ikke-tillatt": () => "Runden er ikke lenger åpen for juniorer.",
+  "juniorer-pameldt": () => "Juniorer er påmeldt runden. Fjern dem under Spillere før du stenger runden for juniorer.",
   "feil-status": () => "Runden har endret status i mellomtiden. Se oppdatert status under.",
   format: () => "Kampformatet er lagret.",
   tid: () => "Klokkeslettet er lagret.",
@@ -142,6 +146,7 @@ async function AdminRound({ searchParams }: { searchParams: Promise<Params> }) {
     affectsRanking: round?.affectsRanking ?? true,
   };
   const american = playFormat.format === "american";
+  const allowsJuniors = round?.allowsJuniors ?? false;
 
   const deadline = roundDeadline({ date, round }, settings);
   const tab: Tab = params.fane === "innstillinger" ? "innstillinger" : "spillere";
@@ -202,6 +207,8 @@ async function AdminRound({ searchParams }: { searchParams: Promise<Params> }) {
 
           {!started && <MaxPlayersForm date={date} maxPlayers={maxPlayers} />}
 
+          {!started && <JuniorsForm date={date} allowsJuniors={allowsJuniors} />}
+
           <TimeForm date={date} startsAt={startsAt} endsAt={endsAt} timeNote={round?.timeNote ?? null} />
 
           {!started && (
@@ -223,9 +230,9 @@ async function AdminRound({ searchParams }: { searchParams: Promise<Params> }) {
       ) : started && american ? (
         <AmericanStarted round={{ ...round, playedOn: date }} />
       ) : started ? (
-        <StartedRound roundId={round.id} bestOf={round.bestOf} editing={params.rediger === "1"} />
+        <StartedRound roundId={round.id} bestOf={round.bestOf} allowsJuniors={allowsJuniors} editing={params.rediger === "1"} />
       ) : (
-        <OpenRound date={date} roundId={round?.id ?? null} maxPlayers={maxPlayers} playFormat={playFormat} />
+        <OpenRound date={date} roundId={round?.id ?? null} maxPlayers={maxPlayers} playFormat={playFormat} allowsJuniors={allowsJuniors} />
       )}
     </>
   );
@@ -377,6 +384,32 @@ function MaxPlayersForm({ date, maxPlayers }: { date: string; maxPlayers: number
   );
 }
 
+/** Om juniorer kan være med i runden. Kan endres til runden er startet. */
+function JuniorsForm({ date, allowsJuniors }: { date: string; allowsJuniors: boolean }) {
+  return (
+    <form action={setRoundJuniors.bind(null, date)} className="flex flex-col gap-1 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-2 font-medium">
+          <input
+            key={String(allowsJuniors)}
+            type="checkbox"
+            name="allowsJuniors"
+            defaultChecked={allowsJuniors}
+            className="size-4"
+          />
+          Tillat juniorer i denne runden
+        </label>
+        <PendingButton pendingText="Lagrer …" className={smallButton}>
+          Lagre
+        </PendingButton>
+      </div>
+      <p className="text-zinc-600 dark:text-zinc-400">
+        Juniorer kan da melde seg på og tar vanlige plasser i runden. De er fortsatt ikke med i rankingen.
+      </p>
+    </form>
+  );
+}
+
 /** Når ligaen spilles denne torsdagen, og en valgfri melding til spillerne om tiden. */
 function TimeForm({
   date,
@@ -420,18 +453,19 @@ function TimeForm({
 
 /**
  * Aktive spillere som ikke er med i listen `exclude`, sortert etter ranking.
- * Juniorer er ikke med: de kan foreløpig ikke spille i runder.
+ * Juniorer er bare med når runden er åpen for dem.
  */
-async function activePlayersExcept(exclude: Set<number>) {
+async function activePlayersExcept(exclude: Set<number>, allowsJuniors: boolean) {
   const players = await db
     .select({
       id: schema.players.id,
       firstName: schema.players.firstName,
       lastName: schema.players.lastName,
       ranking: schema.players.ranking,
+      isJunior: schema.players.isJunior,
     })
     .from(schema.players)
-    .where(and(eq(schema.players.active, true), eq(schema.players.isJunior, false)))
+    .where(and(eq(schema.players.active, true), allowsJuniors ? undefined : eq(schema.players.isJunior, false)))
     .orderBy(
       sql`${schema.players.ranking} asc nulls last`,
       asc(schema.players.lastName),
@@ -446,17 +480,19 @@ async function OpenRound({
   roundId,
   maxPlayers,
   playFormat,
+  allowsJuniors,
 }: {
   date: string;
   roundId: number | null;
   maxPlayers: number;
   playFormat: PlayFormat;
+  allowsJuniors: boolean;
 }) {
   const american = playFormat.format === "american";
   const signups = roundId ? await getSignups(roundId) : [];
   const participants = signups.slice(0, maxPlayers);
   const waitlist = signups.slice(maxPlayers);
-  const others = await activePlayersExcept(new Set(signups.map((s) => s.playerId)));
+  const others = await activePlayersExcept(new Set(signups.map((s) => s.playerId)), allowsJuniors);
   // I American spiller alle sammen, uten damegrupper.
   const { women } = american ? { women: [] } : splitLeagues(participants);
   const wantWomen = american ? 0 : participants.filter(isWomensLeagueMember).length;
@@ -514,7 +550,7 @@ async function OpenRound({
             index={i + 1}
             name={`${p.firstName} ${p.lastName}`}
             ranking={p.ranking}
-            tag={inWomensLeague.has(p.playerId) ? "dameliga" : undefined}
+            tag={p.isJunior ? "junior" : inWomensLeague.has(p.playerId) ? "dameliga" : undefined}
           >
             <form action={removeFromRound.bind(null, roundId!, p.playerId, false)}>
               <PendingButton pendingText="Fjerner …" className={removeButton}>
@@ -531,7 +567,13 @@ async function OpenRound({
           hint="Rykker opp i rekkefølge når noen fjernes eller melder seg av."
         >
           {waitlist.map((p, i) => (
-            <PlayerRow key={p.playerId} index={i + 1} name={`${p.firstName} ${p.lastName}`} ranking={p.ranking}>
+            <PlayerRow
+              key={p.playerId}
+              index={i + 1}
+              name={`${p.firstName} ${p.lastName}`}
+              ranking={p.ranking}
+              tag={p.isJunior ? "junior" : undefined}
+            >
               <form action={removeFromRound.bind(null, roundId!, p.playerId, false)}>
                 <PendingButton pendingText="Fjerner …" className={removeButton}>
                   Fjern
@@ -547,7 +589,12 @@ async function OpenRound({
         hint={participants.length >= maxPlayers ? "Runden er full. Nye spillere havner på ventelisten." : undefined}
       >
         {others.map((p) => (
-          <PlayerRow key={p.id} name={`${p.firstName} ${p.lastName}`} ranking={p.ranking}>
+          <PlayerRow
+            key={p.id}
+            name={`${p.firstName} ${p.lastName}`}
+            ranking={p.ranking}
+            tag={p.isJunior ? "junior" : undefined}
+          >
             <form action={addToRound.bind(null, date, p.id)}>
               <PendingButton pendingText="Legger til …" className={linkButton}>
                 Legg til
@@ -628,10 +675,12 @@ function DrawPreview({ participants }: { participants: Signup[] }) {
 async function StartedRound({
   roundId,
   bestOf,
+  allowsJuniors,
   editing,
 }: {
   roundId: number;
   bestOf: number;
+  allowsJuniors: boolean;
   editing: boolean;
 }) {
   const [groups, signups, matches] = await Promise.all([
@@ -645,7 +694,7 @@ async function StartedRound({
   const unconfirmed = matches.filter((m) => m.awaitingConfirmation).length;
   // Påmeldte som ikke er i en gruppe, f.eks. fra ventelisten.
   const waiting = signups.filter((s) => !inGroup.has(s.playerId));
-  const candidates = editing ? await activePlayersExcept(inGroup) : [];
+  const candidates = editing ? await activePlayersExcept(inGroup, allowsJuniors) : [];
 
   return (
     <>
@@ -799,6 +848,7 @@ async function StartedRound({
                         {candidates.map((c) => (
                           <option key={c.id} value={c.id}>
                             {c.firstName} {c.lastName}
+                            {c.isJunior ? " (junior)" : ""}
                             {waiting.some((w) => w.playerId === c.id) ? " (venteliste)" : ""}
                           </option>
                         ))}
@@ -821,7 +871,13 @@ async function StartedRound({
           hint={editing ? "Legg dem til i en gruppe med listen under hver gruppe." : "Trykk Edit for å legge dem til i en gruppe."}
         >
           {waiting.map((p, i) => (
-            <PlayerRow key={p.playerId} index={i + 1} name={`${p.firstName} ${p.lastName}`} ranking={p.ranking}>
+            <PlayerRow
+              key={p.playerId}
+              index={i + 1}
+              name={`${p.firstName} ${p.lastName}`}
+              ranking={p.ranking}
+              tag={p.isJunior ? "junior" : undefined}
+            >
               <form action={removeFromRound.bind(null, roundId, p.playerId, editing)}>
                 <PendingButton pendingText="Fjerner …" className={removeButton}>
                   Fjern
@@ -871,7 +927,7 @@ function PlayerRow({
   index?: number;
   name: string;
   ranking: number | null;
-  /** Liten merkelapp etter navnet, f.eks. «dameliga». */
+  /** Liten merkelapp etter navnet, f.eks. «dameliga» eller «junior». */
   tag?: string;
   children: ReactNode;
 }) {

@@ -229,6 +229,10 @@ deltakere, klokkeslett, påmeldingsfrist og «Avlys denne torsdagen».
   forsiden, Påmelding, Liga og Ligarunde. Admin kan endre fra og til for runden
   med en valgfri melding til spillerne, som vises under datoen.
 - **Påmeldingsfristen** kan endres for runden til den er startet.
+- **Juniorer** kan bare være med i runder der «Tillat juniorer i denne runden» er krysset av
+  (`rounds.allows_juniors`, av som standard). De tar vanlige plasser, men er ikke med i
+  rankingen eller dameligaen. Valget kan endres til runden er startet, men ikke slås av
+  mens juniorer er påmeldt.
 - **Maks antall deltakere** kan endres for runden til den er startet. Øker
   antallet, rykker de første på ventelisten opp.
 - **Før start:** påmeldte (opptil maks antall), venteliste og andre aktive spillere.

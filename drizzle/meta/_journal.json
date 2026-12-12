@@ -218,6 +218,13 @@
       "when": 1797111455980,
       "tag": "0030_american",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797115569079,
+      "tag": "0031_juniorer-i-runde",
+      "breakpoints": true
     }
   ]
 }

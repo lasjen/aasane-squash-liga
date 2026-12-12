@@ -117,7 +117,7 @@ export function PlayerForm({
           label="Junior"
           name="isJunior"
           defaultChecked={values.isJunior === "on"}
-          hint="Juniorer er ikke med i rankingen og kan foreløpig ikke melde seg på runder."
+          hint="Juniorer er ikke med i rankingen og kan bare være med i runder som er åpnet for juniorer under Ligarunde."
         />
         <Checkbox
           label="Medlem"

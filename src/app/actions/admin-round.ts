@@ -34,7 +34,7 @@ import { MAX_PLAYERS_LIMIT, MIN_PLAYERS } from "@/lib/groups";
 import { groupLabel, planRoundByRanking } from "@/lib/leagues";
 import { regenerateGroupMatches } from "@/lib/round-matches";
 import { countMissingResults, finishedRoundEditProblem, saveRoundResults } from "@/lib/round-results";
-import { ensureRound } from "@/lib/rounds";
+import { ensureRound, isBlockedJunior } from "@/lib/rounds";
 import { BEST_OF_OPTIONS, type BestOf } from "@/lib/score";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -116,6 +116,7 @@ async function buildGroups(tx: Transaction, roundId: number): Promise<number | n
       womenRanking: schema.players.womenRanking,
       gender: schema.players.gender,
       wantsWomensLeague: schema.players.wantsWomensLeague,
+      isJunior: schema.players.isJunior,
       active: schema.players.active,
     })
     .from(schema.roundSignups)
@@ -557,9 +558,9 @@ export async function addToRound(date: string, playerId: number) {
   const actor = await requireOperator();
 
   const outcome = await db.transaction(async (tx) => {
-    if (await isJunior(tx, playerId)) return "junior" as const;
     const round = await ensureRound(tx, date);
     if (round.status !== "open") return "feil-status" as const;
+    if (await isBlockedJunior(tx, round.id, playerId)) return "junior" as const;
     await tx.insert(schema.roundSignups).values({ roundId: round.id, playerId }).onConflictDoNothing();
     return "lagt-til" as const;
   });
@@ -574,13 +575,38 @@ export async function addToRound(date: string, playerId: number) {
   redirect(`${PAGE}?melding=${outcome}`);
 }
 
-/** Juniorer kan foreløpig ikke være med i runder. */
-async function isJunior(tx: Transaction, playerId: number) {
-  const [player] = await tx
-    .select({ isJunior: schema.players.isJunior })
-    .from(schema.players)
-    .where(eq(schema.players.id, playerId));
-  return player?.isJunior ?? false;
+/**
+ * Velger om juniorer kan være med i runden. Kan endres til runden er startet, men ikke slås av
+ * mens juniorer er påmeldt, så ingen mister plassen uten at admin har sett det.
+ */
+export async function setRoundJuniors(date: string, formData: FormData) {
+  const actor = await requireOperator();
+  const allowsJuniors = formData.get("allowsJuniors") === "on";
+
+  const outcome = await db.transaction(async (tx) => {
+    const { id } = await ensureRound(tx, date);
+    if ((await lockRound(tx, id)) !== "open") return "feil-status";
+    if (!allowsJuniors) {
+      const [junior] = await tx
+        .select({ id: schema.players.id })
+        .from(schema.roundSignups)
+        .innerJoin(schema.players, eq(schema.players.id, schema.roundSignups.playerId))
+        .where(and(eq(schema.roundSignups.roundId, id), eq(schema.players.isJunior, true)))
+        .limit(1);
+      if (junior) return "juniorer-pameldt";
+    }
+    await tx.update(schema.rounds).set({ allowsJuniors }).where(eq(schema.rounds.id, id));
+    return allowsJuniors ? "juniorer-tillatt" : "juniorer-ikke-tillatt";
+  });
+
+  if (outcome === "juniorer-tillatt" || outcome === "juniorer-ikke-tillatt") {
+    await logAction(
+      actor,
+      "runde.juniorer",
+      `${allowsJuniors ? "Åpnet" : "Stengte"} runden ${formatRoundDate(date)} for juniorer`,
+    );
+  }
+  redirect(`${SETTINGS_PAGE}&melding=${outcome}`);
 }
 
 /**
@@ -659,7 +685,7 @@ export async function addToGroup(roundId: number, groupId: number, formData: For
 
   const problem = await db.transaction(async (tx) => {
     if (await isLockedAmerican(tx, roundId)) return "american-laast";
-    if (await isJunior(tx, playerId)) return "junior";
+    if (await isBlockedJunior(tx, roundId, playerId)) return "junior";
     await tx.insert(schema.roundSignups).values({ roundId, playerId }).onConflictDoNothing();
     // En spiller kan bare være i én gruppe, så eventuell gammel plass fjernes først.
     const oldGroupId = await groupOf(tx, roundId, playerId);

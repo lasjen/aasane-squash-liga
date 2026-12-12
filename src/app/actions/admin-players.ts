@@ -171,7 +171,7 @@ export async function updatePlayer(
       // Inaktive spillere og juniorer er ikke med i rankingen.
       if (!player.active || player.isJunior) await removeFromRanking(tx, playerId);
 
-      // Juniorer kan ikke være påmeldt. Påmeldinger til runder som ikke er startet, slettes,
+      // Juniorer kan bare være påmeldt runder som er åpne for dem. Andre påmeldinger til runder som ikke er startet, slettes,
       // så neste på ventelisten rykker opp.
       const removedSignups =
         juniorChanged && player.isJunior
@@ -182,7 +182,10 @@ export async function updatePlayer(
                   eq(schema.roundSignups.playerId, playerId),
                   inArray(
                     schema.roundSignups.roundId,
-                    tx.select({ id: schema.rounds.id }).from(schema.rounds).where(eq(schema.rounds.status, "open")),
+                    tx
+                      .select({ id: schema.rounds.id })
+                      .from(schema.rounds)
+                      .where(and(eq(schema.rounds.status, "open"), eq(schema.rounds.allowsJuniors, false))),
                   ),
                 ),
               )

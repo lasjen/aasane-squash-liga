@@ -1,0 +1,1 @@
+ALTER TABLE "rounds" ADD COLUMN "allows_juniors" boolean DEFAULT false NOT NULL;
