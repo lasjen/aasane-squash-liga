@@ -96,6 +96,9 @@ export function signupDeadline(date: string, days: number, time: string) {
 export const formatDeadline = (deadline: { day: string; time: string }) =>
   `${formatRoundDate(deadline.day)} kl. ${deadline.time}`;
 
+/** Klokkeslettet i norsk tid, f.eks. «19:42». */
+export const formatClock = (date: Date) => osloNow(date).slice(-5);
+
 /** F.eks. «15. oktober 2026 kl. 19:30», i norsk tid. */
 export function formatDateTime(date: Date): string {
   return new Intl.DateTimeFormat("nb-NO", {

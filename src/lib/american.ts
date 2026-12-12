@@ -46,6 +46,7 @@ export type AmericanStage = {
 /** Antall omganger admin kan velge når runden ikke spilles til tiden er ute. */
 export const MIN_AMERICAN_STAGES = 2;
 export const MAX_AMERICAN_STAGES = 8;
+export const DEFAULT_AMERICAN_STAGES = 4;
 /** Grensen for hvor mange minutter før rundens slutt fristen for å starte en kamp kan være. */
 export const MAX_LAST_START_MINUTES = 60;
 
