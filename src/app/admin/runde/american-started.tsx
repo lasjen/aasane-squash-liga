@@ -8,6 +8,7 @@ import {
 } from "@/app/actions/admin-round";
 import { adminSaveResult, adminStartMatch } from "@/app/actions/results";
 import { AdminMatch } from "@/components/admin-match";
+import { AmericanTable } from "@/components/american-table";
 import { ConfirmButton } from "@/components/confirm-button";
 import { PendingButton } from "@/components/pending-button";
 import { db } from "@/db";
@@ -173,35 +174,7 @@ export async function AmericanStarted({ round }: { round: Round }) {
 
         <section className="flex flex-col gap-2">
           <h3 className="font-semibold">Tabell</h3>
-          <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-zinc-50 text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400">
-                <tr>
-                  <th className="px-3 py-2 text-right font-medium">#</th>
-                  <th className="px-3 py-2 font-medium">Navn</th>
-                  <th className="px-3 py-2 text-right font-medium">Poeng</th>
-                  <th className="px-3 py-2 font-medium">Seire–tap</th>
-                  <th className="px-3 py-2 text-right font-medium">Over</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-                {table.map((p, i) => (
-                  <tr key={p.playerId} className={p.withdrawn ? "text-zinc-500" : undefined}>
-                    <td className="px-3 py-2 text-right tabular-nums">{i + 1}</td>
-                    <td className="px-3 py-2">
-                      {nameOf(p.playerId)}
-                      {p.withdrawn && " (trukket)"}
-                    </td>
-                    <td className="px-3 py-2 text-right font-semibold tabular-nums">{p.points}</td>
-                    <td className="px-3 py-2 tabular-nums">
-                      {p.wins}–{p.losses}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums">{p.byes}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <AmericanTable table={table} nameOf={nameOf} />
           <WithdrawPlayer
             players={table
               .filter((p) => !p.withdrawn)

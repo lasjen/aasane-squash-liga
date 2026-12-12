@@ -1,3 +1,4 @@
+import { AMERICAN_BYE_POINTS } from "@/lib/american";
 import { describeSource } from "@/lib/match-plan";
 import type { MatchSide, RoundMatch } from "@/lib/round-matches";
 
@@ -8,8 +9,19 @@ function Side({ side, highlight }: { side: MatchSide; highlight?: number }) {
   return <span className={side.id === highlight ? "font-semibold" : undefined}>{side.name}</span>;
 }
 
-/** Kampene i en gruppe i spillerekkefølge. `highlight` er spilleren som ser på siden. */
-export function MatchList({ matches, highlight }: { matches: RoundMatch[]; highlight?: number }) {
+/**
+ * Kampene i en gruppe, eller i en omgang i American, i spillerekkefølge. `highlight` er spilleren
+ * som ser på siden. `unplayed` er kampene i American som ikke ble spilt.
+ */
+export function MatchList({
+  matches,
+  highlight,
+  unplayed,
+}: {
+  matches: RoundMatch[];
+  highlight?: number;
+  unplayed?: ReadonlySet<number>;
+}) {
   if (matches.length === 0) return null;
 
   return (
@@ -36,6 +48,11 @@ export function MatchList({ matches, highlight }: { matches: RoundMatch[]; highl
               <span className="tabular-nums" title={m.awaitingConfirmation ? "Ikke bekreftet ennå" : undefined}>
                 {m.player1Games}–{m.player2Games}
                 {m.awaitingConfirmation && <span className="text-amber-600"> *</span>}
+              </span>
+            )}
+            {m.player1Games === null && unplayed?.has(m.id) && (
+              <span className="text-zinc-500">
+                Ikke spilt ({AMERICAN_BYE_POINTS}–{AMERICAN_BYE_POINTS})
               </span>
             )}
           </li>
