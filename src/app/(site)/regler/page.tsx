@@ -5,7 +5,7 @@ import { WithLeagueSettings } from "@/components/league-settings";
 import { AMERICAN_BYE_POINTS, AMERICAN_POINTS, DEFAULT_LAST_START_MINUTES } from "@/lib/american";
 import { deadlineLabel } from "@/lib/dates";
 import { MIN_LEAGUE_PLAYERS, MIN_PLAYERS } from "@/lib/groups";
-import { JUNIOR_SIGNUP_MESSAGE, MIN_WOMENS_LEAGUE_PLAYERS, WOMENS_LEAGUE_CHECKBOX_LABEL } from "@/lib/leagues";
+import { MIN_WOMENS_LEAGUE_PLAYERS, WOMENS_LEAGUE_CHECKBOX_LABEL } from "@/lib/leagues";
 import { LEVEL_LABELS, LEVELS } from "@/lib/player-options";
 import { setsToWin } from "@/lib/score";
 
@@ -108,7 +108,11 @@ export default function RulesPage() {
       </Section>
 
       <Section title="Juniorer">
-        <p>{JUNIOR_SIGNUP_MESSAGE} Juniorer er ikke med i rankingen.</p>
+        <p>
+          Juniorer kan være med i runder som admin har åpnet for dem. Det står i så fall ved runden under
+          «Påmelding». Juniorer er ikke med i rankingen, så de settes opp etter de rangerte spillerne.
+          Åsane Squash Klubb jobber med å få på plass en egen liga for juniorer.
+        </p>
       </Section>
 
       <Section title="Kamper">

@@ -4,6 +4,8 @@ Planen er delt i to faser:
 
 - **Fase 1 (bygges nå):** spillere kan merkes som junior. Juniorer er ikke med i rankingene og
   kan foreløpig ikke melde seg på torsdagsligaen.
+  Senere endret: admin kan åpne enkelte runder for juniorer under Ligarunde → Innstillinger
+  (`rounds.allows_juniors`).
 - **Fase 2 (ikke besluttet):** egen juniorliga med egen juniorranking. Klubben vurderer fortsatt
   om den skal lages. Beslutningene som allerede er tatt, er samlet nederst.
 

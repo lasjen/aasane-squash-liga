@@ -44,6 +44,7 @@ async function findOpenRoundFrom(from: string) {
         americanStages: schema.rounds.americanStages,
         americanLastStartMinutes: schema.rounds.americanLastStartMinutes,
         affectsRanking: schema.rounds.affectsRanking,
+        allowsJuniors: schema.rounds.allowsJuniors,
         maxPlayers: schema.rounds.maxPlayers,
         startsAt: schema.rounds.startsAt,
         endsAt: schema.rounds.endsAt,
@@ -114,6 +115,7 @@ export async function findStartedRound() {
       americanStages: schema.rounds.americanStages,
       americanLastStartMinutes: schema.rounds.americanLastStartMinutes,
       affectsRanking: schema.rounds.affectsRanking,
+      allowsJuniors: schema.rounds.allowsJuniors,
       maxPlayers: schema.rounds.maxPlayers,
       startsAt: schema.rounds.startsAt,
       endsAt: schema.rounds.endsAt,
@@ -203,6 +205,24 @@ export async function ensureRound(tx: Transaction, date: string) {
   return raced;
 }
 
+/**
+ * Om spilleren er junior og runden ikke er åpen for juniorer. Låser runden (delt), så den ikke
+ * kan stenges for juniorer mens spilleren meldes på.
+ */
+export async function isBlockedJunior(tx: Transaction, roundId: number, playerId: number) {
+  const [player] = await tx
+    .select({ isJunior: schema.players.isJunior })
+    .from(schema.players)
+    .where(eq(schema.players.id, playerId));
+  if (!player?.isJunior) return false;
+  const [round] = await tx
+    .select({ allowsJuniors: schema.rounds.allowsJuniors })
+    .from(schema.rounds)
+    .where(eq(schema.rounds.id, roundId))
+    .for("share");
+  return !round?.allowsJuniors;
+}
+
 /** Påmeldte spillere i rekkefølgen de meldte seg på. */
 export async function getSignups(roundId: number) {
   return db
@@ -215,6 +235,7 @@ export async function getSignups(roundId: number) {
       womenRanking: schema.players.womenRanking,
       gender: schema.players.gender,
       wantsWomensLeague: schema.players.wantsWomensLeague,
+      isJunior: schema.players.isJunior,
       active: schema.players.active,
     })
     .from(schema.roundSignups)

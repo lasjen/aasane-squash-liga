@@ -67,7 +67,7 @@ export const players = pgTable("players", {
    */
   womenRanking: integer("women_ranking"),
   /**
-   * Juniorer er ikke med i rankingene og kan foreløpig ikke melde seg på runder.
+   * Juniorer er ikke med i rankingene og kan bare være med i runder der admin har åpnet for det.
    * Bare admin og operatører setter dette.
    */
   isJunior: boolean("is_junior").notNull().default(false),
@@ -298,6 +298,8 @@ export const rounds = pgTable(
     americanLastStartMinutes: smallint("american_last_start_minutes"),
     /** Om resultatet endrer rankingen. Kan bare slås av i American. */
     affectsRanking: boolean("affects_ranking").notNull().default(true),
+    /** Om juniorer kan være med i runden. De er fortsatt ikke med i rankingen. */
+    allowsJuniors: boolean("allows_juniors").notNull().default(false),
     /** Kampformat: best av 3 eller best av 5 sett. */
     bestOf: smallint("best_of").notNull().default(3),
     /** Plasser i runden. De som melder seg på etter dette, står på venteliste. */
