@@ -176,13 +176,13 @@ Nås grensen, tillates omkamp.
 | `src/app/actions/admin-round.ts` | Ny `setRoundPlayFormat` (bare status `open`), som lagrer spilleform, antall omganger eller frist, og `affects_ranking`. Avviser American uten valg om ranking, og en frist som ikke er etter rundens starttid. Nye `startNextStage` (avvises etter fristen) og `withdrawPlayer`. |
 | samme, `startRound` og `restartRound` | Velger `buildGroups` eller ny `buildAmerican` ut fra `format`. |
 | samme, `setRoundTime` | Avviser en sluttid som gjør at fristen ikke er etter starttiden. |
-| samme, `finishRound` | Fast antall omganger: samme krav om resultat i alle kamper. Til tiden er ute: kamper uten resultat godtas når admin har bekreftet varselet. Virker også før siste omgang. |
+| samme, `finishRound` | Fast antall omganger: samme krav om resultat i alle kamper. Til tiden er ute: kamper uten resultat godtas når admin har bekreftet varselet (`finishRoundWithoutResults`). Virker også før siste omgang. |
 | samme, `movePlayer`, `addToGroup`, `removeFromRound` | Avvises i en startet American-runde. De kaller `regenerateGroupMatches`, som ville slettet alle kampene. Må stoppes på serveren, ikke bare skjules. |
 | `src/lib/round-matches.ts` | `getRoundMatches` returnerer `stage`. |
 | `src/lib/match-results.ts` | `lockMatch` returnerer `format`. |
 | `src/app/actions/results.ts` | Alle de tre stedene som kaller `parseScore`, velger regel etter `format`. Ny `startMatch` for spillerne i kampen og admin. Spillere avvises hvis kampen ikke er startet. Registrerer admin resultatet, settes `started_at` hvis den mangler. |
 | `src/lib/round-results.ts` | `saveRoundResults` bruker `americanTable` som resultatliste for American. Er `affects_ranking` sann, brukes dagens utregning for «Alle» (`rankLeague` og snapshot) med denne listen. Ellers lagres bare resultatlisten. |
-| samme, `finishedRoundEditProblem` | Runder som ikke påvirker rankingen, skal ikke låse retting av en tidligere runde. Runder som påvirker den, følger dagens regel. |
+| samme, `finishedRoundEditProblem` | Runder som ikke påvirker rankingen, skal ikke låse retting av en tidligere runde, og kan selv alltid rettes. Runder som påvirker den, følger dagens regel. |
 | `src/lib/rounds.ts`, `src/lib/round-history.ts` | Henter `format`, `american_stages`, `american_last_start_minutes` og `points`. |
 
 - `startNextStage` låser runden og får med omgangen admin så på siden. Er den allerede passert, skjer

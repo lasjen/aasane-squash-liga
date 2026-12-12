@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   type AmericanMatch,
   americanTable,
+  isUnplayed,
   lastStartAt,
   parseAmericanScore,
   planFirstStage,
@@ -126,6 +127,23 @@ describe("americanTable", () => {
       byes: 1,
       withdrawn: true,
     });
+  });
+});
+
+describe("isUnplayed", () => {
+  const waiting = { player1Games: null, startedAt: null };
+  const started = { player1Games: null, startedAt: new Date() };
+  const played = { player1Games: 13, startedAt: null };
+
+  it("counts a match that was not started when the deadline passed", () => {
+    expect(isUnplayed(waiting, { finished: false, deadlinePassed: false })).toBe(false);
+    expect(isUnplayed(waiting, { finished: false, deadlinePassed: true })).toBe(true);
+    expect(isUnplayed(started, { finished: false, deadlinePassed: true })).toBe(false);
+  });
+
+  it("counts every match without a result once the round is finished", () => {
+    expect(isUnplayed(started, { finished: true, deadlinePassed: true })).toBe(true);
+    expect(isUnplayed(played, { finished: true, deadlinePassed: true })).toBe(false);
   });
 });
 

@@ -1,14 +1,27 @@
 import "server-only";
 
-import { asc, eq, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 
 import { db, schema } from "@/db";
 import { poolARanking } from "@/lib/standings";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-/** Henter og låser kampen for resten av transaksjonen. */
+/**
+ * Henter og låser kampen for resten av transaksjonen. Runden låses først (delt), så den ikke kan
+ * avsluttes eller få ny omgang mens et resultat lagres, og så alle låser i samme rekkefølge.
+ */
 export async function lockMatch(tx: Transaction, matchId: number) {
+  await tx
+    .select({ id: schema.rounds.id })
+    .from(schema.rounds)
+    .where(
+      eq(
+        schema.rounds.id,
+        tx.select({ id: schema.matches.roundId }).from(schema.matches).where(eq(schema.matches.id, matchId)),
+      ),
+    )
+    .for("share");
   const [match] = await tx
     .select({
       id: schema.matches.id,
@@ -21,6 +34,11 @@ export async function lockMatch(tx: Transaction, matchId: number) {
       confirmedAt: schema.matches.confirmedAt,
       roundStatus: schema.rounds.status,
       bestOf: schema.rounds.bestOf,
+      format: schema.rounds.format,
+      playedOn: schema.rounds.playedOn,
+      endsAt: schema.rounds.endsAt,
+      americanLastStartMinutes: schema.rounds.americanLastStartMinutes,
+      startedAt: schema.matches.startedAt,
     })
     .from(schema.matches)
     .innerJoin(schema.rounds, eq(schema.rounds.id, schema.matches.roundId))
@@ -58,6 +76,14 @@ export async function saveResult(
     .where(eq(schema.matches.id, match.id));
   await updateDependentMatches(tx, match.id);
   await updatePoolDependentMatches(tx, match.groupId);
+}
+
+/** Markerer at kampen er startet. Er den startet før, beholdes det første tidspunktet. */
+export async function markStarted(tx: Transaction, matchId: number, byPlayerId: number) {
+  await tx
+    .update(schema.matches)
+    .set({ startedAt: new Date(), startedById: byPlayerId })
+    .where(and(eq(schema.matches.id, matchId), isNull(schema.matches.startedAt)));
 }
 
 /** Motspilleren (eller admin) godtar resultatet som er registrert. */

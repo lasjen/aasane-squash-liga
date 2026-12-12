@@ -24,6 +24,7 @@ import { AdminMatch } from "@/components/admin-match";
 import { ConfirmButton } from "@/components/confirm-button";
 import { PendingButton } from "@/components/pending-button";
 import { db, schema } from "@/db";
+import { MAX_AMERICAN_STAGES, MAX_LAST_START_MINUTES, MIN_AMERICAN_STAGES } from "@/lib/american";
 import { requireOperator } from "@/lib/auth/admin-session";
 import {
   deadlineLabel,
@@ -78,6 +79,23 @@ const MESSAGES: Record<string, (params: Params) => string> = {
   "ukjent-tid": () => "Skriv klokkeslettene som tt:mm.",
   "tid-rekkefolge": () => "Slutten må være etter starten.",
   "mangler-resultater": () => "Runden kan ikke avsluttes før alle kampene har resultat.",
+  "uavklarte-kamper": () =>
+    "Noen kamper uten resultat er startet eller kan fortsatt startes. Registrer resultatene, eller avslutt uten dem.",
+  "ny-omgang": () => "Neste omgang er satt opp.",
+  "omgang-passert": () => "Omgangen var allerede satt opp. Se oppdatert status under.",
+  "omgang-mangler-resultater": () => "Neste omgang kan ikke settes opp før alle kampene har resultat.",
+  "siste-omgang": () => "Siste omgang er spilt. Avslutt runden.",
+  "kampstart-passert": () => "Fristen for å starte kamper har gått ut, så det kan ikke settes opp en ny omgang.",
+  "for-faa-spillere": () => "Det er for få spillere igjen til en ny omgang. Avslutt runden.",
+  trukket: () => "Spilleren er trukket fra runden. Poengene så langt beholdes.",
+  "ukjent-spiller": () => "Spilleren er ikke med i runden, eller er allerede trukket.",
+  "american-laast": () => "Spillerne kan ikke endres etter at en American-runde er startet. Trekk spilleren i stedet.",
+  spilleform: () => "Spilleformen er lagret.",
+  "ukjent-spilleform": () => "Velg grupper eller American.",
+  "velg-ranking": () => "Velg om resultatet skal påvirke rankingen.",
+  "ukjent-omganger": () => `Antall omganger må være mellom ${MIN_AMERICAN_STAGES} og ${MAX_AMERICAN_STAGES}.`,
+  "ukjent-kampstart": () => `Siste kampstart må være mellom 1 og ${MAX_LAST_START_MINUTES} minutter før slutt.`,
+  "kampstart-for-tidlig": () => "Siste kampstart må være etter at runden har startet. Endre klokkeslettet eller antall minutter.",
   avlyst: (params) => {
     const removed = Number(params.slettet) || 0;
     return `Torsdagen er avlyst${

@@ -43,6 +43,24 @@ export type AmericanStage = {
   sittingOut: number | null;
 };
 
+/** Antall omganger admin kan velge når runden ikke spilles til tiden er ute. */
+export const MIN_AMERICAN_STAGES = 2;
+export const MAX_AMERICAN_STAGES = 8;
+/** Grensen for hvor mange minutter før rundens slutt fristen for å starte en kamp kan være. */
+export const MAX_LAST_START_MINUTES = 60;
+
+/**
+ * Om en kamp regnes som ikke spilt, se AmericanMatch. Det gjør den når den ikke har resultat,
+ * og runden er avsluttet, eller fristen gikk ut før kampen ble startet.
+ */
+export function isUnplayed(
+  match: { player1Games: number | null; startedAt: Date | null },
+  round: { finished: boolean; deadlinePassed: boolean },
+): boolean {
+  if (match.player1Games !== null) return false;
+  return round.finished || (round.deadlinePassed && match.startedAt === null);
+}
+
 const hasPlayer = (m: AmericanMatch, id: number) => m.player1Id === id || m.player2Id === id;
 
 /**

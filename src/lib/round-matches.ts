@@ -84,6 +84,10 @@ export type RoundMatch = {
   number: number;
   /** Pulje i grupper på 5 ("A" eller "B"), ellers null. */
   pool: string | null;
+  /** Omgangen i American, ellers null. */
+  stage: number | null;
+  /** Når kampen ble startet, i American til tiden er ute. Ellers null. */
+  startedAt: Date | null;
   player1: MatchSide;
   player2: MatchSide;
   status: (typeof schema.matchStatus.enumValues)[number];
@@ -103,6 +107,8 @@ export async function getRoundMatches(roundId: number): Promise<RoundMatch[]> {
       groupId: schema.matches.groupId,
       number: schema.matches.number,
       pool: schema.matches.pool,
+      stage: schema.matches.stage,
+      startedAt: schema.matches.startedAt,
       source1PoolRank: schema.matches.player1SourcePoolRank,
       source2PoolRank: schema.matches.player2SourcePoolRank,
       status: schema.matches.status,
@@ -149,6 +155,8 @@ export async function getRoundMatches(roundId: number): Promise<RoundMatch[]> {
     groupId: r.groupId,
     number: r.number,
     pool: r.pool,
+    stage: r.stage,
+    startedAt: r.startedAt,
     status: r.status,
     winnerId: r.winnerId,
     player1Games: r.player1Games,

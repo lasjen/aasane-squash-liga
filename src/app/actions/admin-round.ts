@@ -1,14 +1,30 @@
 "use server";
 
-import { and, asc, count, eq, isNotNull } from "drizzle-orm";
+import { and, asc, count, eq, isNotNull, isNull } from "drizzle-orm";
 import { redirect } from "next/navigation";
 
 import { db, schema } from "@/db";
+import {
+  DEFAULT_LAST_START_MINUTES,
+  lastStartAt,
+  MAX_AMERICAN_STAGES,
+  MAX_LAST_START_MINUTES,
+  MIN_AMERICAN_STAGES,
+  planNextStage,
+} from "@/lib/american";
+import {
+  buildAmerican,
+  deleteMatches,
+  getAmericanRound,
+  insertStage,
+  isPastDeadline,
+} from "@/lib/american-round";
 import { requireAdmin, requireOperator } from "@/lib/auth/admin-session";
 import { logAction, playerLabel, roundLabel, type Actor } from "@/lib/audit";
 import {
   formatDeadline,
   formatRoundDate,
+  formatTime,
   isTime,
   MAX_DEADLINE_DAYS,
   osloToday,
@@ -30,14 +46,37 @@ const SETTINGS_PAGE = "/admin/runde?fane=innstillinger";
 /** Admin → Innstillinger, der «Torsdager uten liga» ligger. Bare for admin. */
 const ADMIN_SETTINGS_PAGE = "/admin/innstillinger";
 
-/** Låser runden for resten av transaksjonen og returnerer statusen. */
-async function lockRound(tx: Transaction, roundId: number) {
+/** Låser runden for resten av transaksjonen og returnerer status og spilleform. */
+async function lockRoundDetails(tx: Transaction, roundId: number) {
   const [round] = await tx
-    .select({ status: schema.rounds.status })
+    .select({
+      status: schema.rounds.status,
+      format: schema.rounds.format,
+      maxPlayers: schema.rounds.maxPlayers,
+      playedOn: schema.rounds.playedOn,
+      startsAt: schema.rounds.startsAt,
+      endsAt: schema.rounds.endsAt,
+      americanStages: schema.rounds.americanStages,
+      americanLastStartMinutes: schema.rounds.americanLastStartMinutes,
+    })
     .from(schema.rounds)
     .where(eq(schema.rounds.id, roundId))
     .for("update");
-  return round?.status ?? null;
+  return round ?? null;
+}
+
+/** Låser runden for resten av transaksjonen og returnerer statusen. */
+async function lockRound(tx: Transaction, roundId: number) {
+  return (await lockRoundDetails(tx, roundId))?.status ?? null;
+}
+
+/**
+ * Låser runden, og sier om den er en American-runde som er startet. Da kan ikke spillere flyttes,
+ * legges til eller fjernes, for det ville satt opp alle kampene på nytt. Bruk withdrawPlayer.
+ */
+async function isLockedAmerican(tx: Transaction, roundId: number) {
+  const round = await lockRoundDetails(tx, roundId);
+  return round?.format === "american" && round.status !== "open";
 }
 
 /** Setter opp kampene på nytt i hver av gruppene (uten duplikater). */
@@ -108,6 +147,11 @@ async function buildGroups(tx: Transaction, roundId: number): Promise<number | n
   return null;
 }
 
+/** Setter opp runden etter spilleformen. Returnerer antall spillere hvis det ikke går opp, ellers null. */
+async function buildRound(tx: Transaction, roundId: number, round: { format: string; maxPlayers: number }) {
+  return round.format === "american" ? buildAmerican(tx, roundId, round.maxPlayers) : buildGroups(tx, roundId);
+}
+
 /** Siden regner ut forklaringen selv fra antallet, så ingen fritekst går via URL-en. */
 function redirectWithBadCount(count: number): never {
   redirect(`${PAGE}?melding=antall&antall=${count}`);
@@ -117,8 +161,9 @@ export async function startRound(roundId: number) {
   const actor = await requireOperator();
 
   const problem = await db.transaction(async (tx) => {
-    if ((await lockRound(tx, roundId)) !== "open") return "status" as const;
-    const badCount = await buildGroups(tx, roundId);
+    const round = await lockRoundDetails(tx, roundId);
+    if (round?.status !== "open") return "status" as const;
+    const badCount = await buildRound(tx, roundId, round);
     if (badCount !== null) return badCount;
     await tx.update(schema.rounds).set({ status: "started" }).where(eq(schema.rounds.id, roundId));
     return null;
@@ -134,8 +179,9 @@ export async function restartRound(roundId: number) {
   const actor = await requireOperator();
 
   const problem = await db.transaction(async (tx) => {
-    if ((await lockRound(tx, roundId)) !== "started") return "status" as const;
-    return buildGroups(tx, roundId);
+    const round = await lockRoundDetails(tx, roundId);
+    if (round?.status !== "started") return "status" as const;
+    return buildRound(tx, roundId, round);
   });
 
   if (problem === "status") redirect(`${PAGE}?melding=feil-status`);
@@ -181,13 +227,36 @@ export async function resetRound(roundId: number) {
   redirect(`${PAGE}?melding=reset`);
 }
 
-/** Avslutter runden: lager resultatlisten og oppdaterer rankingen. Krever resultat i alle kamper. */
+/**
+ * Avslutter runden: lager resultatlisten og oppdaterer rankingen. Krever resultat i alle kamper,
+ * unntatt i American til tiden er ute, der kamper som ikke ble startet før fristen, ikke spilles.
+ */
 export async function finishRound(roundId: number) {
+  await finish(roundId, false);
+}
+
+/**
+ * Avslutter en American-runde til tiden er ute selv om kamper som kan ha blitt spilt, mangler
+ * resultat. Brukes når admin har sett hvilke kamper det gjelder. Begge spillerne får 11 poeng.
+ */
+export async function finishRoundWithoutResults(roundId: number) {
+  await finish(roundId, true);
+}
+
+async function finish(roundId: number, acceptMissing: boolean): Promise<never> {
   const actor = await requireOperator();
 
   const outcome = await db.transaction(async (tx) => {
-    if ((await lockRound(tx, roundId)) !== "started") return "feil-status";
-    if ((await countMissingResults(tx, roundId)) > 0) return "mangler-resultater";
+    const round = await lockRoundDetails(tx, roundId);
+    if (round?.status !== "started") return "feil-status";
+    if (round.format === "american" && round.americanLastStartMinutes !== null) {
+      const { matches } = await getAmericanRound(tx, roundId);
+      // Kamper som er startet, eller som fortsatt kan startes.
+      const undecided = matches.some((m) => m.player1Games === null && !m.unplayed);
+      if (undecided && !acceptMissing) return "uavklarte-kamper";
+    } else if ((await countMissingResults(tx, roundId)) > 0) {
+      return "mangler-resultater";
+    }
     await saveRoundResults(tx, roundId);
     await tx.update(schema.rounds).set({ status: "finished" }).where(eq(schema.rounds.id, roundId));
     return "avsluttet";
@@ -199,6 +268,82 @@ export async function finishRound(roundId: number) {
   redirect(
     outcome === "avsluttet" ? `/admin/resultater/${roundId}?melding=avsluttet` : `${PAGE}?melding=${outcome}`,
   );
+}
+
+/**
+ * Setter opp neste omgang i en American-runde fra tabellen. `stage` er omgangen admin så på siden.
+ * Er den allerede passert, f.eks. ved dobbeltklikk, settes det ikke opp en omgang til.
+ */
+export async function startNextStage(roundId: number, stage: number) {
+  const actor = await requireOperator();
+
+  const outcome = await db.transaction(async (tx) => {
+    const round = await lockRoundDetails(tx, roundId);
+    if (round?.status !== "started" || round.format !== "american") return "feil-status";
+    const state = await getAmericanRound(tx, roundId);
+    if (state.stage !== stage || state.groupId === null) return "omgang-passert";
+    if (state.matches.some((m) => m.player1Games === null)) return "omgang-mangler-resultater";
+    if (round.americanLastStartMinutes === null && stage >= round.americanStages) return "siste-omgang";
+    if (isPastDeadline(round)) return "kampstart-passert";
+
+    const plan = planNextStage(state.table, state.matches);
+    if (plan.matches.length === 0) return "for-faa-spillere";
+    await insertStage(tx, {
+      roundId,
+      groupId: state.groupId,
+      stage: stage + 1,
+      plan,
+      existing: state.matches,
+    });
+    return "ny-omgang";
+  });
+
+  if (outcome === "ny-omgang") {
+    await logAction(actor, "runde.ny-omgang", `Startet omgang ${stage + 1} i runden ${await roundLabel(roundId)}`);
+  }
+  redirect(`${PAGE}?melding=${outcome}`);
+}
+
+/**
+ * Trekker en spiller fra en American-runde som er i gang. Poengene så langt beholdes. Kampen
+ * uten resultat slettes, så motstanderen står over, og spilleren settes ikke opp i nye omganger.
+ */
+export async function withdrawPlayer(roundId: number, playerId: number) {
+  const actor = await requireOperator();
+
+  const outcome = await db.transaction(async (tx) => {
+    const round = await lockRoundDetails(tx, roundId);
+    if (round?.status !== "started" || round.format !== "american") return "feil-status";
+    const { stage, matches } = await getAmericanRound(tx, roundId);
+    const [withdrawn] = await tx
+      .update(schema.roundGroupPlayers)
+      .set({ withdrawnStage: Math.max(1, stage) })
+      .where(
+        and(
+          eq(schema.roundGroupPlayers.roundId, roundId),
+          eq(schema.roundGroupPlayers.playerId, playerId),
+          isNull(schema.roundGroupPlayers.withdrawnStage),
+        ),
+      )
+      .returning({ playerId: schema.roundGroupPlayers.playerId });
+    if (!withdrawn) return "ukjent-spiller";
+    await deleteMatches(
+      tx,
+      matches
+        .filter((m) => m.player1Games === null && (m.player1Id === playerId || m.player2Id === playerId))
+        .map((m) => m.id),
+    );
+    return "trukket";
+  });
+
+  if (outcome === "trukket") {
+    await logAction(
+      actor,
+      "runde.spiller-trukket",
+      `Trakk ${await playerLabel(playerId)} fra runden ${await roundLabel(roundId)}`,
+    );
+  }
+  redirect(`${PAGE}?melding=${outcome}`);
 }
 
 /** Regner ut resultatlisten og rankingen for en avsluttet runde på nytt. */
@@ -221,6 +366,83 @@ export async function recomputeRoundResults(roundId: number) {
     );
   }
   redirect(`${page}?melding=${ok ? "beregnet" : "kan-ikke-endres"}`);
+}
+
+/**
+ * Velger spilleform for runden før den er startet. For American også lengden (fast antall omganger
+ * eller til tiden er ute) og om resultatet skal påvirke rankingen, som må besvares.
+ *
+ * Skjemaet: `format` (groups/american), `length` (stages/time), `stages`, `lastStartMinutes`
+ * og `affectsRanking` (yes/no).
+ */
+export async function setRoundPlayFormat(date: string, formData: FormData) {
+  const actor = await requireOperator();
+  const parsed = parsePlayFormat(formData);
+  if (typeof parsed === "string") redirect(`${SETTINGS_PAGE}&melding=${parsed}`);
+
+  const outcome = await db.transaction(async (tx) => {
+    const { id } = await ensureRound(tx, date);
+    const round = await lockRoundDetails(tx, id);
+    if (round?.status !== "open") return "feil-status";
+    if (!hasTimeBeforeDeadline({ ...round, ...parsed })) return "kampstart-for-tidlig";
+    await tx.update(schema.rounds).set(parsed).where(eq(schema.rounds.id, id));
+    return "spilleform";
+  });
+
+  if (outcome === "spilleform") {
+    const description =
+      parsed.format === "groups"
+        ? "grupper"
+        : `American, ${
+            parsed.americanLastStartMinutes === null
+              ? `${parsed.americanStages} omganger`
+              : `til tiden er ute (siste kampstart ${parsed.americanLastStartMinutes} minutter før slutt)`
+          }, ${parsed.affectsRanking ? "påvirker" : "påvirker ikke"} rankingen`;
+    await logAction(actor, "runde.spilleform", `Satte spilleformen for ${formatRoundDate(date)}: ${description}`);
+  }
+  redirect(`${SETTINGS_PAGE}&melding=${outcome}`);
+}
+
+/** Feltene fra skjemaet for spilleform, eller nøkkelen til en feilmelding. */
+function parsePlayFormat(formData: FormData) {
+  const format = formData.get("format");
+  if (format === "groups") {
+    return { format, americanLastStartMinutes: null, affectsRanking: true } as const;
+  }
+  if (format !== "american") return "ukjent-spilleform";
+
+  const affects = formData.get("affectsRanking");
+  if (affects !== "yes" && affects !== "no") return "velg-ranking";
+  const affectsRanking = affects === "yes";
+
+  const length = formData.get("length");
+  if (length === "time") {
+    const minutes = Number(formData.get("lastStartMinutes") ?? DEFAULT_LAST_START_MINUTES);
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_LAST_START_MINUTES) return "ukjent-kampstart";
+    return { format, americanLastStartMinutes: minutes, affectsRanking } as const;
+  }
+  const americanStages = Number(formData.get("stages"));
+  if (
+    length !== "stages" ||
+    !Number.isInteger(americanStages) ||
+    americanStages < MIN_AMERICAN_STAGES ||
+    americanStages > MAX_AMERICAN_STAGES
+  ) {
+    return "ukjent-omganger";
+  }
+  return { format, americanStages, americanLastStartMinutes: null, affectsRanking } as const;
+}
+
+/** Om fristen for å starte kamper, hvis runden har en, er etter at runden starter. */
+function hasTimeBeforeDeadline(round: {
+  playedOn: string;
+  startsAt: string;
+  endsAt: string;
+  americanLastStartMinutes: number | null;
+}) {
+  if (round.americanLastStartMinutes === null) return true;
+  const deadline = lastStartAt(round.playedOn, round.endsAt, round.americanLastStartMinutes);
+  return deadline > `${round.playedOn} ${formatTime(round.startsAt)}`;
 }
 
 /**
@@ -312,9 +534,11 @@ export async function setRoundTime(date: string, formData: FormData) {
   if (startsAt >= endsAt) redirect(`${SETTINGS_PAGE}&melding=tid-rekkefolge`);
 
   const outcome = await db.transaction(async (tx) => {
-    const round = await ensureRound(tx, date);
-    if ((await lockRound(tx, round.id)) === "finished") return "feil-status";
-    await tx.update(schema.rounds).set({ startsAt, endsAt, timeNote }).where(eq(schema.rounds.id, round.id));
+    const { id } = await ensureRound(tx, date);
+    const round = await lockRoundDetails(tx, id);
+    if (!round || round.status === "finished") return "feil-status";
+    if (!hasTimeBeforeDeadline({ ...round, startsAt, endsAt })) return "kampstart-for-tidlig";
+    await tx.update(schema.rounds).set({ startsAt, endsAt, timeNote }).where(eq(schema.rounds.id, id));
     return "tid";
   });
 
@@ -366,7 +590,8 @@ async function isJunior(tx: Transaction, playerId: number) {
 export async function removeFromRound(roundId: number, playerId: number, fromEdit: boolean) {
   const actor = await requireOperator();
 
-  await db.transaction(async (tx) => {
+  const locked = await db.transaction(async (tx) => {
+    if (await isLockedAmerican(tx, roundId)) return true;
     const removed = await tx
       .delete(schema.roundGroupPlayers)
       .where(
@@ -378,7 +603,9 @@ export async function removeFromRound(roundId: number, playerId: number, fromEdi
       .where(and(eq(schema.roundSignups.roundId, roundId), eq(schema.roundSignups.playerId, playerId)));
     // Gruppen spilleren var i får nytt kampoppsett uten spilleren.
     await regenerate(tx, roundId, removed.map((r) => r.groupId));
+    return false;
   });
+  if (locked) redirect(`${PAGE}?melding=american-laast`);
 
   await logAction(
     actor,
@@ -394,6 +621,7 @@ export async function movePlayer(roundId: number, playerId: number, formData: Fo
   const groupId = Number(formData.get("group"));
 
   const moved = await db.transaction(async (tx) => {
+    if (await isLockedAmerican(tx, roundId)) return { locked: true } as const;
     const [group] = Number.isSafeInteger(groupId)
       ? await tx
           .select({ id: schema.roundGroups.id, league: schema.roundGroups.league, number: schema.roundGroups.number })
@@ -409,14 +637,15 @@ export async function movePlayer(roundId: number, playerId: number, formData: Fo
         and(eq(schema.roundGroupPlayers.roundId, roundId), eq(schema.roundGroupPlayers.playerId, playerId)),
       );
     await regenerate(tx, roundId, [oldGroupId, group.id]);
-    return groupLabel(group.league, group.number);
+    return { to: groupLabel(group.league, group.number) };
   });
+  if (moved?.locked) redirect(`${PAGE}?melding=american-laast`);
 
   if (moved) {
     await logAction(
       actor,
       "runde.spiller-flyttet",
-      `Flyttet ${await playerLabel(playerId)} til ${moved.toLowerCase()} (${await roundLabel(roundId)})`,
+      `Flyttet ${await playerLabel(playerId)} til ${moved.to.toLowerCase()} (${await roundLabel(roundId)})`,
     );
   }
   redirect(`${EDIT_PAGE}&melding=${moved ? "flyttet" : "ukjent-gruppe"}`);
@@ -428,8 +657,9 @@ export async function addToGroup(roundId: number, groupId: number, formData: For
   const playerId = Number(formData.get("playerId"));
   if (!Number.isSafeInteger(playerId) || playerId < 1) redirect(`${EDIT_PAGE}&melding=velg-spiller`);
 
-  const junior = await db.transaction(async (tx) => {
-    if (await isJunior(tx, playerId)) return true;
+  const problem = await db.transaction(async (tx) => {
+    if (await isLockedAmerican(tx, roundId)) return "american-laast";
+    if (await isJunior(tx, playerId)) return "junior";
     await tx.insert(schema.roundSignups).values({ roundId, playerId }).onConflictDoNothing();
     // En spiller kan bare være i én gruppe, så eventuell gammel plass fjernes først.
     const oldGroupId = await groupOf(tx, roundId, playerId);
@@ -440,9 +670,9 @@ export async function addToGroup(roundId: number, groupId: number, formData: For
       );
     await tx.insert(schema.roundGroupPlayers).values({ roundId, groupId, playerId });
     await regenerate(tx, roundId, [oldGroupId, groupId]);
-    return false;
+    return null;
   });
-  if (junior) redirect(`${EDIT_PAGE}&melding=junior`);
+  if (problem) redirect(`${EDIT_PAGE}&melding=${problem}`);
 
   const [group] = await db
     .select({ league: schema.roundGroups.league, number: schema.roundGroups.number })
